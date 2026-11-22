@@ -78,3 +78,7 @@ The ZX Spectrum can store only one INK/PAPER color pair and one BRIGHT setting p
 | `Cmd/Ctrl+Shift+O`, `Cmd/Ctrl+Shift+S` | Import or export SCR |
 
 The interface follows the browser's language: Russian when its first preferred language is Russian, English otherwise.
+
+## Releases
+
+The version appears in the top-right corner of the editor. The site itself needs no build step. To make a release, run `npm ci` once, then `npm run release-it`. The release command updates the version in `package.json`, the lockfile, and `index.html`, then creates a version commit and Git tag and pushes them. It does not publish to npm.

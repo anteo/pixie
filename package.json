@@ -1,0 +1,27 @@
+{
+  "name": "pixie-zx",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "release-it": "release-it"
+  },
+  "devDependencies": {
+    "release-it": "^21.1.3"
+  },
+  "release-it": {
+    "git": {
+      "requireBranch": "main",
+      "commitMessage": "chore(release): v${version}",
+      "tagName": "v${version}"
+    },
+    "npm": {
+      "publish": false
+    },
+    "github": {
+      "release": false
+    },
+    "hooks": {
+      "after:bump": "node scripts/sync-version.js"
+    }
+  }
+}

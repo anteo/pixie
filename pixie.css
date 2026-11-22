@@ -36,8 +36,9 @@
     margin: 0;
   }
 
-  #app-tagline { color: #aeb3bd; font-size: 12px; }
+  #app-tagline { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #aeb3bd; font-size: 12px; }
   #app-tagline::before { content: '—'; margin-right: 8px; color: #7f8590; }
+  #app-version { flex: none; margin-left: auto; color: #9da3af; font: 12px ui-monospace, monospace; white-space: nowrap; }
 
   p {
     margin: 3px 0;
