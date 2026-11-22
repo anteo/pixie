@@ -50,6 +50,7 @@ window.PIXIE_I18N = (() => {
       '#brush-size': [null, 'Brush size'],
       '#ink-swatches': [null, 'INK color'],
       '#paper-swatches': [null, 'PAPER color'],
+      '#bright-swatches': [null, 'BRIGHT'],
       '#swap': ['Swap INK and PAPER (I)', 'Swap INK and PAPER'],
       '#grid': ['Grid: pixels from 8× (G)', 'Grid'],
       '#zx-preview': ['Preview ZX attributes (Z)', 'Preview ZX attributes'],
@@ -82,7 +83,7 @@ window.PIXIE_I18N = (() => {
       '#trace-apply': ['Apply tracing (Enter)', 'Apply'],
       '#trace-cancel': ['Cancel tracing (Escape)', 'Cancel'],
       '#reference-frame': [null, 'Selected reference image'],
-      '#cursor-info': ['INK and PAPER after SCR encoding', 'SCR attributes under cursor'],
+      '#cursor-info': ['Selected layer attributes under cursor', 'Selected layer attributes under cursor'],
       '#new-width': [null, 'Width in pixels'], '#new-height': [null, 'Height in pixels'],
       '#name-input': [null, 'Name'],
     };
@@ -660,11 +661,11 @@ window.PIXIE_REFERENCES = (() => {
 })();
 
 window.PIXIE_PALETTE = (() => {
-  function bind({ backgroundSwatches, inkSwatches, paperSwatches, referenceLayer,
+  function bind({ backgroundSwatches, inkSwatches, paperSwatches, brightSwatches, referenceLayer,
     normal, bright, colors, tr,
-    getState, chooseColor, chooseBackground }) {
+    getState, chooseColor, chooseBright, chooseBackground }) {
     function updateBackgroundSwatches() {
-      const { backgroundCode, brightEnabled } = getState();
+      const { backgroundCode, backgroundBright } = getState();
       for (const button of backgroundSwatches.children) {
         const index = Number(button.dataset.color);
         const selected = index === 8 ? backgroundCode === -1
@@ -673,25 +674,33 @@ window.PIXIE_PALETTE = (() => {
         button.setAttribute('aria-pressed', String(selected));
         button.style.backgroundColor = index === 8 ? '' : selected && backgroundCode >= 0
           ? (backgroundCode > 8 ? bright[backgroundCode - 8] : normal[backgroundCode])
-          : (brightEnabled ? bright : normal)[index];
+          : (backgroundBright ? bright : normal)[index];
       }
       referenceLayer.style.backgroundColor = backgroundCode < 0 ? 'transparent'
         : (backgroundCode >= 8 ? bright[backgroundCode - 8] : normal[backgroundCode]);
     }
     function updateSwatches() {
-      const { ink, paper, inkTransparent, paperTransparent, brightEnabled } = getState();
+      const { ink, paper, inkUnchanged, paperUnchanged, brightMode } = getState();
       for (const [kind, group] of [['ink', inkSwatches], ['paper', paperSwatches]]) {
         for (const button of group.children) {
           const index = Number(button.dataset.color);
-          const selected = index === 8 ? (kind === 'ink' ? inkTransparent : paperTransparent)
-            : !(kind === 'ink' ? inkTransparent : paperTransparent) && index === (kind === 'ink' ? ink : paper);
-          button.style.backgroundColor = index === 8 ? '' : (brightEnabled ? bright : normal)[index];
+          const selected = index === 8 ? (kind === 'ink' ? inkUnchanged : paperUnchanged)
+            : !(kind === 'ink' ? inkUnchanged : paperUnchanged) && index === (kind === 'ink' ? ink : paper);
+          button.style.backgroundColor = index === 8 ? '' : (brightMode === 'on' ? bright : normal)[index];
+          button.style.backgroundImage = brightMode === 'keep' && index > 0 && index < 8
+            ? `linear-gradient(90deg, ${normal[index]} 50%, ${bright[index]} 50%)` : '';
           button.classList.toggle('active', selected);
           button.setAttribute('aria-pressed', String(selected));
         }
       }
+      for (const button of brightSwatches.children) {
+        const selected = button.dataset.bright === brightMode;
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+      }
     }
-    for (let i = 0; i < 9; i++) {
+    const swatchOrder = [8, 0, 1, 2, 3, 4, 5, 6, 7];
+    for (const i of swatchOrder) {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'swatch' + (i === 8 ? ' transparent' : '');
       button.dataset.color = String(i);
@@ -700,17 +709,30 @@ window.PIXIE_PALETTE = (() => {
       button.setAttribute('aria-label', `${tr('Background')}: ${label}`);
       button.onclick = () => chooseBackground(i);
       backgroundSwatches.appendChild(button);
+    }
+    for (const i of swatchOrder) {
       for (const [kind, group] of [['ink', inkSwatches], ['paper', paperSwatches]]) {
         const colorButton = document.createElement('button');
         colorButton.type = 'button';
-        colorButton.className = 'swatch' + (i === 8 ? ' transparent' : '');
+        colorButton.className = 'swatch' + (i === 8 ? ' no-color' : '');
         colorButton.dataset.color = String(i);
-        const colorLabel = i === 8 ? tr('Transparent') : colors[i];
+        const colorLabel = i === 8 ? tr('Keep color unchanged') : colors[i];
         colorButton.title = `${kind.toUpperCase()}: ${colorLabel} (${i === 8 ? (kind === 'ink' ? '0' : '⇧0') : (kind === 'ink' ? '' : '⇧') + (i + 1)})`;
         colorButton.setAttribute('aria-label', `${kind.toUpperCase()}: ${colorLabel}`);
         colorButton.onclick = () => chooseColor(kind, i);
         group.appendChild(colorButton);
       }
+    }
+    const brightLabels = {
+      keep: 'BRIGHT: Keep current value',
+      on: 'BRIGHT: On (1)',
+      off: 'BRIGHT: Off (0)',
+    };
+    for (const button of brightSwatches.children) {
+      const mode = button.dataset.bright;
+      button.title = tr(brightLabels[mode]);
+      button.setAttribute('aria-label', button.title);
+      button.onclick = () => chooseBright(mode);
     }
     updateBackgroundSwatches();
     updateSwatches();

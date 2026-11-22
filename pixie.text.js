@@ -97,30 +97,28 @@ window.PIXIE_TEXT_UI = (() => {
       const mask = rasterizeText(value, caretIndex);
       if (!mask) return null;
       const count = mask.w * mask.h;
-      const { attr, inkTransparent, paperTransparent } = getDrawState();
+      const { attr, paperUnchanged } = getDrawState();
       const colors = new Uint8Array(count).fill(attr);
       const opacity = new Uint8Array(count);
-      for (let i = 0; i < count; i++) opacity[i] = mask.bits[i] ? !inkTransparent : !paperTransparent;
+      for (let i = 0; i < count; i++) opacity[i] = mask.bits[i] || !paperUnchanged ? 1 : 0;
       return { ...mask, colors, opacity };
     }
     function previewText() {
       const { W, H } = getSize();
-      const { brightEnabled, bright, normal, ink, paper, inkTransparent, paperTransparent } = getDrawState();
+      const { bright, normal, paperUnchanged, previewAttr } = getDrawState();
       textPreview.clearRect(0, 0, W, H);
       if (!textSession) { dragHandle = null; onPreview?.(); return; }
       const caretIndex = textEntry.selectionDirection === 'backward'
         ? textEntry.selectionStart : textEntry.selectionEnd;
       const data = textPixels(textEntry.value, caretIndex ?? textEntry.value.length);
-      const palette = brightEnabled ? bright : normal;
       if (data) {
-        if (!paperTransparent) {
-          textPreview.fillStyle = palette[paper];
-          textPreview.fillRect(textSession.x, textSession.y, data.w, data.h);
-        }
-        if (!inkTransparent) {
-          textPreview.fillStyle = palette[ink];
-          for (let y = 0; y < data.h; y++) for (let x = 0; x < data.w; x++)
-            if (data.bits[y * data.w + x]) textPreview.fillRect(textSession.x + x, textSession.y + y, 1, 1);
+        for (let y = 0; y < data.h; y++) for (let x = 0; x < data.w; x++) {
+          const bit = data.bits[y * data.w + x];
+          if (!bit && paperUnchanged) continue;
+          const px = textSession.x + x, py = textSession.y + y;
+          const attr = previewAttr(textSession.layer, px, py);
+          textPreview.fillStyle = (attr & 64 ? bright : normal)[bit ? attr & 7 : attr >> 3 & 7];
+          textPreview.fillRect(px, py, 1, 1);
         }
       }
       textPreview.fillStyle = '#ff40ff';

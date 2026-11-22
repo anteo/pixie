@@ -32,7 +32,7 @@ Click a preview to open it at full size.
 - **Trace controls.** Adjust color, noise, dithering, and neighboring cell color consistency with a live preview.
 - **Selections.** Copy, cut, erase, and move pixels in a floating selection before applying or canceling the change.
 - **Selection resizing.** Scale a selection from its original pixels, so repeated resizing does not compound detail loss.
-- **Transparency.** Transparent INK and PAPER and per-pixel layer masks let lower artwork show through.
+- **Transparency.** INK pixels are opaque; PAPER can be transparent for an entire 8×8 cell. The crossed-out palette swatch leaves the corresponding INK or PAPER color unchanged while drawing pixels or attributes. Erasing in attribute mode clears the cell, including its PAPER.
 - **Attribute painting.** Use drawing tools on whole 8×8 color cells instead of individual pixels.
 - **Solo preview.** Highlight one or more layers while dimming the rest, including the combined ZX rendering when attribute preview is on.
 - **Polylines.** Draw connected segments, with optional horizontal, vertical, or 45° constraint.
@@ -56,6 +56,8 @@ Refreshing the page or reopening Pixie in a new tab restores the latest workspac
 
 The ZX Spectrum can store only one INK/PAPER color pair and one BRIGHT setting per 8×8 cell. Colors from overlapping or shifted layers may therefore be approximated when ZX preview is enabled or when exporting SCR. Merging layers also encodes the result to ZX attributes.
 
+Painting sets each selected attribute in the 8×8 cell independently. An explicitly set BRIGHT applies to the hue underneath transparent PAPER, even after erasing the last INK pixel. Erase the entire cell in attribute mode to remove its effect from the layer.
+
 ## Quick start
 
 1. [Open Pixie](https://anteo.github.io/pixie/) or open `index.html` from a local copy.
@@ -66,6 +68,7 @@ The ZX Spectrum can store only one INK/PAPER color pair and one BRIGHT setting p
 | --- | --- |
 | `B`, `D`, `R`, `F`, `E`, `P`, `S`, `M`, `T` | Brush, polyline, rectangle, filled rectangle, ellipse, fill, selection, move layer, text |
 | `A`, `Z`, `G` | Attribute painting, ZX preview, grid |
+| `H` | Cycle the BRIGHT palette through 1 (sun), 0 (moon), and keep current value (crossed-out square) |
 | `K`, `Enter`, `Escape` | Start tracing the selected reference; apply or cancel the preview |
 | `Arrow keys`, `Shift+arrow keys` | Move a selection by 1 pixel or to the next 8×8 cell boundary; move the layer when the Move Layer tool is active; otherwise scroll the canvas (Shift scrolls faster) |
 | `Shift+drag` with Move Layer | Snap the layer offset to 8×8 cell boundaries |

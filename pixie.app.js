@@ -5,8 +5,10 @@
     const { download, fileStem, askName, askFileName, decodeReference, readReference, canWriteProject } =
       window.PIXIE_FILES.create(tr);
     let W = MAX_W, H = MAX_H;
-    const { offset, attrIndex, emptyLayer, extraKey, layerBit, layerOpaque, layerAttr,
-      writeLayerBit, writeLayerAttr, cloneLayer } = window.PIXIE_LAYER;
+    const { INK, PAPER, BRIGHT, ATTR_FIELDS, offset, attrIndex, emptyLayer, extraKey,
+      layerBit, layerOpaque, layerPaperOpaque, layerAttr, layerAttrMask,
+      writeLayerBit, writeLayerPaper, writeLayerAttr, clearLayerAttr,
+      restoreAttrFields, restoreAttrMask, cloneLayer } = window.PIXIE_LAYER;
     let layers = [emptyLayer(tr('Layer {number}', { number: 1 }))];
     let activeLayer = 0;
     let references = [], selectedReference = -1;
@@ -38,7 +40,7 @@
     const textItalic = document.querySelector('#text-italic');
     const stage = document.querySelector('#stage'), viewport = document.querySelector('#viewport'), status = document.querySelector('#status');
     const inkSwatches = document.querySelector('#ink-swatches'), paperSwatches = document.querySelector('#paper-swatches');
-    const brightControl = document.querySelector('#bright'), gridControl = document.querySelector('#grid');
+    const brightSwatches = document.querySelector('#bright-swatches'), gridControl = document.querySelector('#grid');
     const zxPreviewControl = document.querySelector('#zx-preview');
     const colors = ['Black', 'Blue', 'Red', 'Magenta', 'Green', 'Cyan', 'Yellow', 'White'].map(name => tr(name));
     const normal = ['#000000', '#0000d7', '#d70000', '#d700d7', '#00d700', '#00d7d7', '#d7d700', '#d7d7d7'];
@@ -55,27 +57,35 @@
     const cursorCoords = document.querySelector('#cursor-coords');
     const cursorInfo = document.querySelector('#cursor-info');
     const cursorInk = document.querySelector('#cursor-ink'), cursorPaper = document.querySelector('#cursor-paper');
-    let cursorPoint = null, displayedScr = null, displayedCoverage = null, displayedSoloLayers = [];
-    let ink = 7, paper = 0, inkTransparent = false, paperTransparent = true;
-    let brightEnabled = true, gridEnabled = false, zxPreview = true, backgroundCode = 0;
+    const cursorBright = document.querySelector('#cursor-bright');
+    const cursorBrightIcon = cursorBright.querySelector('use');
+    const cursorBrightTitle = cursorBright.querySelector('title');
+    let cursorPoint = null, displayedLayer = null;
+    let ink = 7, paper = 0, inkUnchanged = false, paperUnchanged = true;
+    const nextBrightMode = { on: 'off', off: 'keep', keep: 'on' };
+    let brightMode = 'on', gridEnabled = false, zxPreview = true, backgroundCode = 0;
+    const backgroundUsesBright = () => brightMode === 'keep' ? backgroundCode >= 8 : brightMode === 'on';
     const backgroundSwatches = document.querySelector('#background-swatches');
     const { updateBackgroundSwatches, updateSwatches } = window.PIXIE_PALETTE.bind({
-      backgroundSwatches, inkSwatches, paperSwatches, referenceLayer,
+      backgroundSwatches, inkSwatches, paperSwatches, brightSwatches, referenceLayer,
       normal, bright, colors, tr,
-      getState: () => ({ ink, paper, inkTransparent, paperTransparent, brightEnabled, backgroundCode }),
+      getState: () => ({ ink, paper, inkUnchanged, paperUnchanged, brightMode, backgroundCode,
+        backgroundBright: backgroundUsesBright() }),
       chooseColor: (kind, index) => chooseColor(kind, index),
+      chooseBright,
       chooseBackground: index => {
-        const next = index === 8 ? -1 : brightEnabled && index ? index + 8 : index;
+        const next = index === 8 ? -1 : backgroundUsesBright() && index ? index + 8 : index;
         if (next === backgroundCode) return;
         remember(); backgroundCode = next; updateBackgroundSwatches();
         if (tracePreview) updateFloatingTrace(); else render();
       },
     });
     function chooseColor(kind, index) {
-      if (kind === 'ink') { inkTransparent = index === 8; if (index < 8) ink = index; }
-      else { paperTransparent = index === 8; if (index < 8) paper = index; }
+      if (kind === 'ink') { inkUnchanged = index === 8; if (index < 8) ink = index; }
+      else { paperUnchanged = index === 8; if (index < 8) paper = index; }
       updateSwatches();
-      if (selection && !tracePreview) recolorSelection(kind, index);
+      if (selection && !tracePreview && index < 8)
+        recolorSelection(kind, index);
       previewText();
       refreshPolyline(); refreshRectangle();
     }
@@ -126,59 +136,50 @@
     const active = () => editingLayer || layers[activeLayer];
     function bit(x, y) {
       const sx = x - active().x, sy = y - active().y;
-      return layerOpaque(active(), sx, sy) && layerBit(active(), sx, sy);
+      return layerBit(active(), sx, sy);
     }
-    function setBit(x, y, on, opaque = on ? !inkTransparent : !paperTransparent) {
+    function setBit(x, y, on) {
       const sx = x - active().x, sy = y - active().y;
-      writeLayerBit(active(), sx, sy, on, opaque);
+      writeLayerBit(active(), sx, sy, on);
     }
-    function getAttr(x, y) {
-      const sx = x - active().x, sy = y - active().y;
-      return layerAttr(active(), sx, sy, activeAttr());
+    const selectedAttrFields = () =>
+      (inkUnchanged ? 0 : INK) | (paperUnchanged ? 0 : PAPER) | (brightMode === 'keep' ? 0 : BRIGHT);
+    const activeAttr = () => ink | (paper << 3) | (brightMode === 'on' ? BRIGHT : 0);
+    function paintAttrCell(x, y) {
+      const layer = active(), fields = selectedAttrFields();
+      const sx = x - layer.x, sy = y - layer.y;
+      writeLayerAttr(layer, sx, sy, activeAttr(), fields);
+      if (fields & PAPER) writeLayerPaper(layer, sx, sy, true);
     }
-    function setAttr(x, y, value) {
-      const sx = x - active().x, sy = y - active().y;
-      writeLayerAttr(active(), sx, sy, value);
+    function previewDrawingAttr(layer, x, y) {
+      const sx = x - layer.x, sy = y - layer.y;
+      const fields = selectedAttrFields();
+      let attr = (layerAttr(layer, sx, sy) & ~fields) | (activeAttr() & fields);
+      if (!((fields | layerAttrMask(layer, sx, sy)) & BRIGHT)) {
+        const inherited = window.PIXIE_COMPOSITE.brightBelow(layers, layers.indexOf(layer), backgroundCode, x, y);
+        attr = (attr & ~BRIGHT) | (inherited ? BRIGHT : 0);
+      }
+      return attr;
     }
-    function drawingAttr(x, y) {
-      if (!paperTransparent) return activeAttr();
-      const previous = getAttr(x, y);
-      const brightBit = (previous & 0x38) ? (previous & 0x40) : (brightEnabled ? 0x40 : 0);
-      return (previous & 0x38) | ink | brightBit;
+    function attributeCellMatches(x, y, fields) {
+      const layer = active(), sx = x - layer.x, sy = y - layer.y;
+      const mask = layerAttrMask(layer, sx, sy);
+      const presentFields = layerPaperOpaque(layer, sx, sy) ? mask | PAPER : mask & ~PAPER;
+      return (presentFields & fields) === fields
+        && (layerAttr(layer, sx, sy) & fields) === (activeAttr() & fields);
     }
-    function paintAttrCell(x, y, updateMask = true) {
-      const sx = x - active().x, sy = y - active().y;
+    function paintAttributeBlock(x, y, on, clearFields = ATTR_FIELDS) {
+      if (on) {
+        paintAttrCell(x, y);
+        return;
+      }
+      const layer = active(), sx = x - layer.x, sy = y - layer.y;
+      clearLayerAttr(layer, sx, sy, clearFields);
+      if (clearFields & PAPER) writeLayerPaper(layer, sx, sy, false);
+      if (!(clearFields & INK)) return;
       const x0 = sx & ~7, y0 = sy & ~7;
-      writeLayerAttr(active(), sx, sy, drawingAttr(x, y));
-      if (!updateMask) return;
-      for (let py = y0; py < y0 + 8; py++) {
-        for (let px = x0; px < x0 + 8; px++) {
-          const on = layerBit(active(), px, py);
-          if (on) writeLayerBit(active(), px, py, on, !inkTransparent);
-          else if (!paperTransparent) writeLayerBit(active(), px, py, on, true);
-        }
-      }
-    }
-    function isAttributeCellFilled(x, y) {
-      const sx = (x - active().x) & ~7, sy = (y - active().y) & ~7;
-      let hasSelectedPixels = false;
-      for (let py = sy; py < sy + 8; py++) for (let px = sx; px < sx + 8; px++) {
-        const selected = layerBit(active(), px, py) ? !inkTransparent : !paperTransparent;
-        if (!selected) continue;
-        hasSelectedPixels = true;
-        if (!layerOpaque(active(), px, py)) return false;
-      }
-      return hasSelectedPixels;
-    }
-    function paintAttributeBlock(x, y, on) {
-      const sx = x - active().x, sy = y - active().y;
-      const x0 = sx & ~7, y0 = sy & ~7;
-      if (on) writeLayerAttr(active(), sx, sy, drawingAttr(x, y));
-      for (let py = y0; py < y0 + 8; py++) for (let px = x0; px < x0 + 8; px++) {
-        const bit = layerBit(active(), px, py);
-        const selected = bit ? !inkTransparent : !paperTransparent;
-        if (selected) writeLayerBit(active(), px, py, bit, on);
-      }
+      for (let py = y0; py < y0 + 8; py++) for (let px = x0; px < x0 + 8; px++)
+        writeLayerBit(layer, px, py, false);
     }
     function recolorSelection(kind, index) {
       if (pendingMove) {
@@ -197,29 +198,22 @@
       remember();
       for (let cy = Math.floor(y0 / 8); cy <= Math.floor((y1 - 1) / 8); cy++) {
         for (let cx = Math.floor(x0 / 8); cx <= Math.floor((x1 - 1) / 8); cx++) {
-          if (index === 8) continue;
-          const x = cx * 8, y = cy * 8, before = layerAttr(active(), x, y);
-          writeLayerAttr(active(), x, y, kind === 'ink' ? (before & ~7) | index
-            : (before & ~0x38) | (index << 3));
-        }
-      }
-      for (let y = y0; y < y1; y++) {
-        for (let x = x0; x < x1; x++) {
-          const isInk = layerBit(active(), x, y);
-          if (isInk !== (kind === 'ink')) continue;
-          writeLayerBit(active(), x, y, isInk, index !== 8);
+          const x = cx * 8, y = cy * 8;
+          if (kind === 'paper') writeLayerPaper(active(), x, y, true);
+          writeLayerAttr(active(), x, y, kind === 'ink' ? index : index << 3, kind === 'ink' ? INK : PAPER);
         }
       }
       render();
       note(tr('{kind} of selection changed; each affected 8×8 cell shares its attributes across its pixels.',
         { kind: kind.toUpperCase() }));
     }
-    const activeAttr = () => (ink | (paper << 3) | (brightEnabled ? 64 : 0));
     function recolorPixels(data, kind, index) {
+      const mask = kind === 'ink' ? INK : PAPER;
+      const value = kind === 'ink' ? index : index << 3;
       for (let i = 0; i < data.colors.length; i++) {
-        if (index < 8) data.colors[i] = kind === 'ink'
-          ? (data.colors[i] & ~7) | index : (data.colors[i] & ~0x38) | (index << 3);
-        if (!!data.bits[i] === (kind === 'ink')) data.opacity[i] = index === 8 ? 0 : 1;
+        data.colors[i] = (data.colors[i] & ~mask) | value;
+        if (data.attrPresence) data.attrPresence[i] = restoreAttrFields(data.attrPresence[i]) | mask;
+        if (kind === 'paper' && !data.bits[i]) data.opacity[i] = 1;
       }
     }
     const { copyPixels, copyMove } = window.PIXIE_SELECTION;
@@ -278,33 +272,23 @@
         scheduleSessionSave();
         return;
       }
-      cursorInfo.title = tr('INK and PAPER after SCR encoding');
-      cursorInfo.setAttribute('aria-label', tr('SCR attributes under cursor'));
       if (!composite) composite = flatten(previews);
-      displayedScr = composite;
-      displayedSoloLayers = [];
+      displayedLayer = layerForPreview(activeLayer, previews);
       const raw = !zxPreview || backgroundCode === -1 ? compositePixels(previews) : null;
-      displayedCoverage = referenceCoverage || (backgroundCode === -1 ? raw.coverage : null);
+      const displayedCoverage = referenceCoverage || (backgroundCode === -1 ? raw.coverage : null);
       const image = window.PIXIE_DISPLAY.renderNormal(ctx, W, H, composite, raw,
         displayedCoverage, zxPreview, paletteRgb);
       ctx.putImageData(image, 0, 0); drawOverlay(outline); paintCursor();
       navigatorUi?.drawNavigator();
       scheduleSessionSave();
     }
-    const topSoloPixel = window.PIXIE_DISPLAY.topSoloPixel;
     function renderSolo(soloLayers, outline, previews, referenceCoverage) {
-      cursorInfo.title = tr(zxPreview
-        ? 'Solo layers use their own attributes; dimmed pixels show ZX rendering'
-        : 'Solo layers use their own attributes; dimmed pixels show raw compositing');
-      cursorInfo.setAttribute('aria-label', tr('Attributes under cursor in solo preview'));
       const scr = flatten(previews);
       const raw = !zxPreview || backgroundCode === -1 ? compositePixels(previews) : null;
       const coverage = referenceCoverage || (backgroundCode === -1 ? raw.coverage : null);
-      displayedScr = scr;
-      displayedCoverage = coverage;
-      displayedSoloLayers = soloLayers;
+      displayedLayer = layerForPreview(activeLayer, previews);
       const image = window.PIXIE_DISPLAY.renderSolo(ctx, W, H, scr, raw, coverage,
-        soloLayers, zxPreview, paletteRgb);
+        soloLayers, zxPreview, paletteRgb, backgroundCode);
       ctx.putImageData(image, 0, 0); drawOverlay(outline); paintCursor();
       navigatorUi?.drawNavigator();
     }
@@ -316,33 +300,48 @@
       else if (rectangleSession) refreshRectangle();
       else render();
     }
+    function layerPixelAt(layer, x, y) {
+      if (!layer) return null;
+      const sx = x - layer.x, sy = y - layer.y;
+      const paperOpaque = layerPaperOpaque(layer, sx, sy);
+      let inkPresent = false;
+      const x0 = sx & ~7, y0 = sy & ~7;
+      for (let py = y0; py < y0 + 8 && !inkPresent; py++)
+        for (let px = x0; px < x0 + 8; px++)
+          if (layerBit(layer, px, py)) { inkPresent = true; break; }
+      return { attr: layerAttr(layer, sx, sy), attrMask: layerAttrMask(layer, sx, sy),
+        paperOpaque, empty: !inkPresent && !paperOpaque };
+    }
     function paintCursor() {
-      if (!cursorPoint || !displayedScr) {
+      if (!cursorPoint || !displayedLayer) {
         cursorCoords.textContent = 'x: — · y: —';
+        cursorBrightIcon.setAttribute('href', '#i-minus');
+        cursorBrightTitle.textContent = '—';
         cursorInk.classList.remove('transparent'); cursorPaper.classList.remove('transparent');
-        cursorInk.style.backgroundColor = 'transparent';
-        cursorPaper.style.backgroundColor = 'transparent';
+        cursorInk.style.backgroundColor = cursorPaper.style.backgroundColor = 'transparent';
         cursorInk.title = cursorPaper.title = '';
+        cursorInfo.title = tr('Selected layer attributes under cursor');
+        cursorInfo.setAttribute('aria-label', cursorInfo.title);
         return;
       }
       const { x, y } = cursorPoint;
       cursorCoords.textContent = `x: ${x} · y: ${y}`;
-      if (displayedCoverage && !displayedCoverage[y * W + x]) {
-        cursorInk.style.backgroundColor = cursorPaper.style.backgroundColor = '';
-        cursorInk.classList.add('transparent'); cursorPaper.classList.add('transparent');
-        cursorInk.title = cursorPaper.title = tr('Transparent');
-        return;
-      }
-      cursorInk.classList.remove('transparent'); cursorPaper.classList.remove('transparent');
-      let attr = displayedScr[6144 + attrIndex(x, y)];
-      const soloPixel = topSoloPixel(displayedSoloLayers, x, y);
-      if (soloPixel) attr = soloPixel.attr;
-      const palette = attr & 64 ? bright : normal;
-      const inkIndex = attr & 7, paperIndex = (attr >> 3) & 7;
-      cursorInk.style.backgroundColor = palette[inkIndex];
-      cursorPaper.style.backgroundColor = palette[paperIndex];
-      cursorInk.title = `INK: ${colors[inkIndex]}`;
-      cursorPaper.title = `PAPER: ${colors[paperIndex]}`;
+      const layerPixel = layerPixelAt(displayedLayer, x, y);
+      const attr = layerPixel.attr;
+      const hasBright = !!(layerPixel.attrMask & BRIGHT);
+      const isBright = hasBright && !!(attr & BRIGHT);
+      cursorBrightIcon.setAttribute('href', hasBright ? (isBright ? '#i-bright' : '#i-bright-off') : '#i-minus');
+      cursorBrightTitle.textContent = tr(hasBright ? (isBright ? 'High brightness' : 'Normal brightness') : 'Brightness is unset');
+      const palette = isBright ? bright : normal;
+      cursorInk.classList.toggle('transparent', layerPixel.empty);
+      cursorPaper.classList.toggle('transparent', !layerPixel.paperOpaque);
+      cursorInk.style.backgroundColor = layerPixel.empty ? '' : palette[attr & 7];
+      cursorPaper.style.backgroundColor = layerPixel.paperOpaque ? palette[(attr >> 3) & 7] : '';
+      cursorInk.title = `${tr('INK')}: ${layerPixel.empty ? tr('Transparent') : colors[attr & 7]}`;
+      cursorPaper.title = layerPixel.paperOpaque ? `${tr('PAPER')}: ${colors[(attr >> 3) & 7]}`
+        : tr('PAPER is transparent in this cell');
+      cursorInfo.title = tr('Selected layer attributes under cursor');
+      cursorInfo.setAttribute('aria-label', cursorInfo.title);
     }
     function canMergeDown() {
       return activeLayer > 0 && active().visible && layers[activeLayer - 1].visible;
@@ -651,14 +650,23 @@
       remember(); finishPendingMove(); selection = null;
       const lowerIndex = activeLayer - 1;
       const pair = [layers[lowerIndex], layers[activeLayer]];
-      const coverage = compositePixels(null, pair, -1).coverage;
+      const { coverage, pixelBright } = compositePixels(null, pair, -1);
       const encoded = flatten(null, pair, -1, true);
-      const mergedMask = new Uint8Array(6144);
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        if (coverage[y * W + x]) mergedMask[offset(x, y)] |= 128 >> (x & 7);
+      const paperMask = new Uint8Array(768), attrMask = new Uint8Array(768);
+      for (let cellY = 0; cellY < H; cellY += 8) for (let cellX = 0; cellX < W; cellX += 8) {
+        const cell = attrIndex(cellX, cellY);
+        let opaque = 0, transparent = 0;
+        for (let y = cellY; y < Math.min(H, cellY + 8); y++) for (let x = cellX; x < Math.min(W, cellX + 8); x++) {
+          if (pixelBright[y * W + x]) attrMask[cell] |= BRIGHT;
+          if (coverage[y * W + x]) attrMask[cell] |= INK | PAPER;
+          if (encoded[offset(x, y)] & (128 >> (x & 7))) continue;
+          if (coverage[y * W + x]) opaque++;
+          else transparent++;
+        }
+        paperMask[cell] = opaque > transparent ? 1 : 0;
       }
       const merged = { name: pair[0].name, visible: true, solo: pair.some(layer => layer.solo), x: 0, y: 0,
-        bitmap: encoded.slice(0, 6144), attrs: encoded.slice(6144), mask: mergedMask, extra: new Map() };
+        bitmap: encoded.slice(0, 6144), attrs: encoded.slice(6144), paperMask, attrMask, extra: new Map() };
       mergeOffscreenPixels(merged, pair);
       layers[lowerIndex] = merged;
       layers.splice(activeLayer, 1);
@@ -696,7 +704,7 @@
       traceSettings = { ...window.PIXIE_TRACE.defaults }; syncTraceControls();
       zxPreview = true; zxPreviewControl.classList.add('active'); zxPreviewControl.setAttribute('aria-pressed', 'true');
       attrMode = false; attrModeButton.classList.remove('active'); attrModeButton.setAttribute('aria-pressed', 'false');
-      paperTransparent = true; updateSwatches();
+      paperUnchanged = true; updateSwatches();
       projectFileName = 'screen.pixie'; exportFileName = 'screen.scr'; projectHandle = null;
       projectDocumentId = nextProjectDocumentId++;
       setDocumentSize(width, height, true);
@@ -979,11 +987,17 @@
       if (drag?.action === 'resize' && drag.raw && drag.pointer)
         previewSelectionResize(drag.raw, shiftHeld, drag.pointer.x, drag.pointer.y);
     }
-    const { paintBrush, brushLine, line, cellLine, paintShape, paintAttributeShape, fillArea } = window.PIXIE_DRAW.create({
+    const { paintBrush, brushLine, line, paintShape, paintAttributeShape, fillArea } = window.PIXIE_DRAW.create({
       getState: () => ({ layer: active(), width: W, height: H, attrMode,
-        strokeWidth, brushShape, inkTransparent, paperTransparent }),
-      setBit, setAttr, paintAttrCell, paintAttributeBlock, drawingAttr, remember,
+        strokeWidth, brushShape }),
+      setBit, paintAttrCell, paintAttributeBlock, remember,
     });
+    function paintAttributeStroke(start, end, { on, clearFields }) {
+      const { x, y } = active();
+      const first = cellPoint({ x: start.x - x, y: start.y - y });
+      const last = cellPoint({ x: end.x - x, y: end.y - y });
+      walkLine(first, last, (cx, cy) => paintAttributeBlock(x + cx * 8, y + cy * 8, on, clearFields));
+    }
     const shapeMeasure = document.querySelector('#shape-measure');
     function lineEnd(start, end, shifted, maxX = W - 1, maxY = H - 1) {
       return window.PIXIE_GEOMETRY.lineEnd(start, end, shifted, maxX, maxY);
@@ -1151,7 +1165,15 @@
       remember();
       const targetIndex = layers.indexOf(p.layer);
       const index = targetIndex >= 0 ? targetIndex : activeLayer;
-      withLayer(index, layers[index], () => stamp(data, p.x, p.y));
+      withLayer(index, layers[index], () => {
+        for (let y = 0; y < data.h; y++) for (let x = 0; x < data.w; x++) {
+          const i = y * data.w + x, dx = p.x + x, dy = p.y + y;
+          if (data.opacity[i]) {
+            setBit(dx, dy, !!data.bits[i]);
+            paintAttrCell(dx, dy);
+          }
+        }
+      });
       selection = null;
       render();
     }
@@ -1159,8 +1181,8 @@
       tr, note, textEntry, textPreview, textFont, textFontList, textLocalFonts,
       textSize, textBold, textItalic, getActiveLayer: active, drawText,
       getSize: () => ({ W, H }),
-      getDrawState: () => ({ inkTransparent, paperTransparent, brightEnabled, bright, normal,
-        ink, paper, attr: activeAttr() }),
+      getDrawState: () => ({ paperUnchanged, bright, normal, attr: activeAttr(),
+        previewAttr: previewDrawingAttr }),
       onPreview: () => navigatorUi?.drawNavigator(),
     });
     const { previewText, commitText, cancelText, startText } = textUI;
@@ -1289,6 +1311,8 @@
         renderReferenceList();
         return;
       }
+      const attributeBrushFields = tool === 'draw' && attrMode ? selectedAttrFields() : null;
+      if (attributeBrushFields === 0 && !forceErase) return;
       if (forceErase) event.preventDefault();
       if (tool !== 'text' && textUI.session) commitText();
       const resizeHandle = tool === 'select' ? selectionResizeHit(event.clientX, event.clientY) : null;
@@ -1330,10 +1354,12 @@
         : tool === 'select' && contains(selection, p) ? 'move' : tool,
         attrMode: attrMode && drawingTools.has(tool), previousSelection, finalizedPending,
         pointerId: event.pointerId };
-      if (tool === 'draw') drag.on = drag.attrMode
-        ? !forceErase && (!inkTransparent || !paperTransparent)
-          && !(isAttributeCellFilled(p.x, p.y) && getAttr(p.x, p.y) === drawingAttr(p.x, p.y))
-        : !forceErase && (inkTransparent || !bit(p.x, p.y));
+      if (tool === 'draw') {
+        if (drag.attrMode) {
+          drag.on = !forceErase && !attributeCellMatches(p.x, p.y, attributeBrushFields);
+          drag.clearFields = forceErase ? ATTR_FIELDS : attributeBrushFields;
+        } else drag.on = !forceErase && !bit(p.x, p.y);
+      }
       if (tool === 'move-layer') drag.origin = { x: active().x, y: active().y };
       if (drag.action === 'move') {
         drag.source = { ...selection };
@@ -1352,7 +1378,7 @@
       screen.setPointerCapture(event.pointerId);
       updateCanvasCursor(p);
       if (tool === 'draw') {
-        if (drag.attrMode) paintAttributeBlock(p.x, p.y, drag.on);
+        if (drag.attrMode) paintAttributeStroke(p, p, drag);
         else {
           paintBrush(p.x, p.y, drag.on);
           if (brushShape === 'spray') drag.sprayTimer = setInterval(() => {
@@ -1382,7 +1408,7 @@
       if (!drag) return;
       const raw = point(event), p = { x: clamp(raw.x, W - 1), y: clamp(raw.y, H - 1) };
       if (drag.action === 'draw') {
-        if (drag.attrMode) cellLine(cellPoint(drag.last), cellPoint(p), drag.on);
+        if (drag.attrMode) paintAttributeStroke(drag.last, p, drag);
         else brushLine(drag.last, p, drag.on);
       }
       if (drag.action === 'move-layer') {
@@ -1430,7 +1456,7 @@
       if (drag.sprayTimer) clearInterval(drag.sprayTimer);
       if (drag.action === 'draw') {
         const raw = point(event), p = { x: clamp(raw.x, W - 1), y: clamp(raw.y, H - 1) };
-        if (drag.attrMode) cellLine(cellPoint(drag.last), cellPoint(p), drag.on);
+        if (drag.attrMode) paintAttributeStroke(drag.last, p, drag);
         else brushLine(drag.last, p, drag.on);
       }
       if (drag.action === 'move-layer') {
@@ -1536,8 +1562,7 @@
       }
       if (!pendingMove) return capture(selection);
       const data = pendingMove.data;
-      return { ...data, x: selection.x, y: selection.y,
-        bits: data.bits.slice(), colors: data.colors.slice(), opacity: data.opacity.slice() };
+      return { ...copyPixels(data), x: selection.x, y: selection.y };
     }
     document.querySelector('#copy').onclick = () => {
       if (!selection) return;
@@ -1555,6 +1580,7 @@
       const previous = pendingMove;
       const cleared = copyPixels(clipboard);
       cleared.opacity.fill(0);
+      cleared.attrPresence?.fill(0);
       pendingMove = { source: previous ? previous.source : { ...selection },
         data: cleared, target: { ...selection },
         sourceLayer: previous ? previous.sourceLayer : activeLayer,
@@ -1584,18 +1610,17 @@
     document.querySelector('#redo').onclick = () => tracePreview ? redoTrace() : restore(redo, undo);
     document.querySelector('#swap').onclick = () => {
       [ink, paper] = [paper, ink];
-      [inkTransparent, paperTransparent] = [paperTransparent, inkTransparent];
+      [inkUnchanged, paperUnchanged] = [paperUnchanged, inkUnchanged];
       updateSwatches(); previewText(); refreshPolyline(); refreshRectangle();
     };
-    brightControl.onclick = () => {
-      brightEnabled = !brightEnabled;
-      brightControl.classList.toggle('active', brightEnabled);
-      brightControl.setAttribute('aria-pressed', String(brightEnabled));
+    function chooseBright(mode) {
+      if (mode === brightMode) return;
+      brightMode = mode;
       updateSwatches();
       updateBackgroundSwatches();
       previewText();
       refreshPolyline(); refreshRectangle();
-    };
+    }
     gridControl.onclick = () => {
       gridEnabled = !gridEnabled;
       gridControl.classList.toggle('active', gridEnabled);
@@ -1655,8 +1680,8 @@
           layerIndex: layers.indexOf(textSession.layer), value: textEntry.value,
           selectionStart: textEntry.selectionStart, selectionEnd: textEntry.selectionEnd,
           selectionDirection: textEntry.selectionDirection } : null,
-        clipboard, tool, attrMode, ink, paper, inkTransparent, paperTransparent,
-        brightEnabled, gridEnabled, strokeWidth, brushShape,
+        clipboard, tool, attrMode, ink, paper, inkUnchanged, paperUnchanged,
+        brightMode, gridEnabled, strokeWidth, brushShape,
         font: textFont.value || textFont.dataset.previousFont || 'ZX ROM',
         fontSize: Number(textSize.value), fontBold: textBold.checked, fontItalic: textItalic.checked,
         zoom, scrollLeft: viewport.scrollLeft, scrollTop: viewport.scrollTop };
@@ -1684,13 +1709,42 @@
     async function restoreSession(saved) {
       if (!saved || saved.version !== 1) return;
       const images = await Promise.all(saved.referenceUrls.map(decodeReference));
+      let currentLayerMap = null;
       function unpackSnapshot(record) {
-        return { ...record, references: record.references.map(reference => {
+        const snapshot = { ...record, references: record.references.map(reference => {
           const { dataIndex, ...properties } = reference;
           return { ...properties, dataUrl: saved.referenceUrls[dataIndex], image: images[dataIndex] };
         }) };
+        if (snapshot.layers.every(layer => layer.paperMask)) {
+          snapshot.layers = snapshot.layers.map(restoreAttrMask);
+          return snapshot;
+        }
+        const migrated = [], layerMap = [];
+        for (const layer of snapshot.layers) {
+          if (layer.paperMask) migrated.push(restoreAttrMask(layer));
+          else {
+            const extraMasks = new Map([...(layer.extra || [])].map(([key, cell]) => [key, cell.mask]));
+            const extra = new Map([...(layer.extra || [])].map(([key, cell]) => [key,
+              { bitmap: cell.bitmap.slice(), paperOpaque: false, attr: cell.attr }]));
+            const converted = { ...layer, bitmap: layer.bitmap.slice(), attrs: layer.attrs.slice(),
+              paperMask: new Uint8Array(768), extra };
+            delete converted.mask;
+            migrated.push(...window.PIXIE_PROJECT.migrateLegacyLayer(converted, layer.mask, extraMasks));
+          }
+          layerMap.push(migrated.length - 1);
+        }
+        snapshot.layers = migrated;
+        snapshot.activeLayer = layerMap[snapshot.activeLayer];
+        if (snapshot.pendingMove) {
+          if (snapshot.pendingMove.sourceLayer != null)
+            snapshot.pendingMove.sourceLayer = layerMap[snapshot.pendingMove.sourceLayer];
+          snapshot.pendingMove.targetLayer = layerMap[snapshot.pendingMove.targetLayer];
+        }
+        if (record === saved.current) currentLayerMap = layerMap;
+        return snapshot;
       }
       const current = unpackSnapshot(saved.current);
+      if (currentLayerMap && saved.text) saved.text.layerIndex = currentLayerMap[saved.text.layerIndex];
       stopLineSession(); stopRectangleSession(); cancelText();
       layers = current.layers; activeLayer = current.activeLayer;
       references = current.references; selectedReference = current.selectedReference;
@@ -1708,10 +1762,11 @@
       zxPreviewControl.classList.toggle('active', zxPreview);
       zxPreviewControl.setAttribute('aria-pressed', String(zxPreview));
       ink = saved.ink; paper = saved.paper;
-      inkTransparent = saved.inkTransparent; paperTransparent = saved.paperTransparent;
-      brightEnabled = saved.brightEnabled; gridEnabled = saved.gridEnabled;
-      brightControl.classList.toggle('active', brightEnabled);
-      brightControl.setAttribute('aria-pressed', String(brightEnabled));
+      inkUnchanged = saved.inkUnchanged ?? saved.inkTransparent ?? false;
+      paperUnchanged = saved.paperUnchanged ?? saved.paperTransparent ?? true;
+      brightMode = Object.hasOwn(nextBrightMode, saved.brightMode) ? saved.brightMode
+        : saved.brightEnabled === false ? 'off' : 'on';
+      gridEnabled = saved.gridEnabled;
       gridControl.classList.toggle('active', gridEnabled);
       gridControl.setAttribute('aria-pressed', String(gridEnabled));
       attrMode = saved.attrMode;
@@ -1806,7 +1861,8 @@
       stopLineSession(); stopRectangleSession(); cancelText();
       setDocumentSize(MAX_W, MAX_H, true);
       layers = [{ name: file.name, visible: true, solo: false, x: 0, y: 0,
-        bitmap: bytes.slice(0, 6144), attrs: bytes.slice(6144), mask: new Uint8Array(6144).fill(0xff), extra: new Map() }];
+        bitmap: bytes.slice(0, 6144), attrs: bytes.slice(6144),
+        paperMask: new Uint8Array(768).fill(1), attrMask: new Uint8Array(768).fill(ATTR_FIELDS), extra: new Map() }];
       traceControlsUI.clearTimer();
       tracePreview = null; traceDrag = null;
       references = []; selectedReference = -1; renderReferences(); renderReferenceList();
@@ -2063,7 +2119,7 @@
         KeyM: () => setTool('move-layer'), KeyA: () => attrModeButton.click(), KeyT: () => setTool('text'),
         KeyN: newDocument,
         KeyI: () => document.querySelector('#swap').click(),
-        KeyH: () => brightControl.click(), KeyG: () => gridControl.click(),
+        KeyH: () => chooseBright(nextBrightMode[brightMode]), KeyG: () => gridControl.click(),
         KeyZ: () => zxPreviewControl.click(),
         KeyK: activateTrace,
         KeyV: () => toggleLayerVisibility(active()),

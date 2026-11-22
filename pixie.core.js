@@ -1,11 +1,14 @@
 window.PIXIE_LAYER = (() => {
   const MAX_W = 256, MAX_H = 192;
+  const INK = 0x07, PAPER = 0x38, BRIGHT = 0x40;
+  const ATTR_FIELDS = INK | PAPER | BRIGHT;
   const offset = (x, y) => ((y & 0xc0) << 5) | ((y & 7) << 8) | ((y & 0x38) << 2) | (x >> 3);
   const attrIndex = (x, y) => (y >> 3) * 32 + (x >> 3);
+  // INK bits are always opaque; PAPER transparency belongs to the whole 8×8 cell.
   function emptyLayer(name) {
     return { name, visible: true, solo: false, x: 0, y: 0,
       bitmap: new Uint8Array(6144), attrs: new Uint8Array(768).fill(0x47),
-      mask: new Uint8Array(6144), extra: new Map() };
+      paperMask: new Uint8Array(768), attrMask: new Uint8Array(768), extra: new Map() };
   }
   const basePixel = (x, y) => x >= 0 && x < MAX_W && y >= 0 && y < MAX_H;
   const extraKey = (x, y) => `${Math.floor(x / 8)},${Math.floor(y / 8)}`;
@@ -13,7 +16,7 @@ window.PIXIE_LAYER = (() => {
     const key = extraKey(x, y);
     let cell = layer.extra?.get(key);
     if (!cell && create) {
-      cell = { bitmap: new Uint8Array(8), mask: new Uint8Array(8), attr: 0x47 };
+      cell = { bitmap: new Uint8Array(8), paperOpaque: false, attrMask: 0, attr: 0x47 };
       if (!layer.extra) layer.extra = new Map();
       layer.extra.set(key, cell);
     }
@@ -26,43 +29,91 @@ window.PIXIE_LAYER = (() => {
     return !!(cell && cell.bitmap[y & 7] & bitMask);
   }
   function layerOpaque(layer, x, y) {
-    const bitMask = 128 >> (x & 7);
-    if (basePixel(x, y)) return !!(layer.mask[offset(x, y)] & bitMask);
+    if (layerBit(layer, x, y)) return true;
+    if (basePixel(x, y)) return !!layer.paperMask[attrIndex(x, y)];
     const cell = extraCell(layer, x, y);
-    return !!(cell && cell.mask[y & 7] & bitMask);
+    return !!cell?.paperOpaque;
+  }
+  function layerPaperOpaque(layer, x, y) {
+    if (basePixel(x, y)) return !!layer.paperMask[attrIndex(x, y)];
+    return !!extraCell(layer, x, y)?.paperOpaque;
   }
   function layerAttr(layer, x, y, fallback = 0x47) {
     if (basePixel(x, y)) return layer.attrs[attrIndex(x, y)];
     return extraCell(layer, x, y)?.attr ?? fallback;
   }
-  function writeLayerBit(layer, x, y, on, opaque) {
+  function layerAttrMask(layer, x, y) {
+    if (basePixel(x, y)) return layer.attrMask[attrIndex(x, y)];
+    return extraCell(layer, x, y)?.attrMask ?? 0;
+  }
+  function clearLayerAttr(layer, x, y, mask = 0xff) {
+    if (basePixel(x, y)) layer.attrMask[attrIndex(x, y)] &= ~mask;
+    else {
+      const cell = extraCell(layer, x, y);
+      if (cell) cell.attrMask &= ~mask;
+    }
+  }
+  function writeLayerBit(layer, x, y, on) {
     const bitMask = 128 >> (x & 7);
     if (basePixel(x, y)) {
       const index = offset(x, y);
       layer.bitmap[index] = on ? layer.bitmap[index] | bitMask : layer.bitmap[index] & ~bitMask;
-      layer.mask[index] = opaque ? layer.mask[index] | bitMask : layer.mask[index] & ~bitMask;
       return;
     }
-    const cell = extraCell(layer, x, y, on || opaque);
+    const cell = extraCell(layer, x, y, on);
     if (!cell) return;
     const row = y & 7;
     cell.bitmap[row] = on ? cell.bitmap[row] | bitMask : cell.bitmap[row] & ~bitMask;
-    cell.mask[row] = opaque ? cell.mask[row] | bitMask : cell.mask[row] & ~bitMask;
   }
-  function writeLayerAttr(layer, x, y, value) {
-    if (basePixel(x, y)) layer.attrs[attrIndex(x, y)] = value;
-    else extraCell(layer, x, y, true).attr = value;
+  function writeLayerPaper(layer, x, y, opaque) {
+    if (basePixel(x, y)) layer.paperMask[attrIndex(x, y)] = opaque ? 1 : 0;
+    else {
+      const cell = extraCell(layer, x, y, opaque);
+      if (cell) cell.paperOpaque = opaque;
+    }
+  }
+  function writeLayerAttr(layer, x, y, value, mask = 0xff) {
+    if (!mask) return;
+    if (basePixel(x, y)) {
+      const index = attrIndex(x, y);
+      layer.attrs[index] = (layer.attrs[index] & ~mask) | (value & mask);
+      layer.attrMask[index] |= mask & ATTR_FIELDS;
+    } else {
+      const cell = extraCell(layer, x, y, true);
+      cell.attr = (cell.attr & ~mask) | (value & mask);
+      cell.attrMask |= mask & ATTR_FIELDS;
+    }
+  }
+  const restoreAttrFields = mask => mask === 1 ? ATTR_FIELDS : mask;
+  function restoreAttrMask(layer) {
+    if (layer.attrMask) {
+      if (layer.attrMask.includes(1)) layer.attrMask = layer.attrMask.map(restoreAttrFields);
+    } else {
+      layer.attrMask = layer.paperMask.map(restoreAttrFields);
+      for (let y = 0; y < MAX_H; y++) for (let x = 0; x < MAX_W; x += 8) {
+        if (layer.bitmap[offset(x, y)]) layer.attrMask[attrIndex(x, y)] = ATTR_FIELDS;
+      }
+    }
+    for (const cell of layer.extra?.values() || []) {
+      if (cell.attrMask !== undefined) continue;
+      const present = cell.attrPresent ?? (cell.paperOpaque || cell.bitmap.some(Boolean));
+      cell.attrMask = present ? ATTR_FIELDS : 0;
+    }
+    return layer;
   }
   function cloneExtra(extra) {
     return new Map([...(extra || [])].map(([key, cell]) => [key,
-      { bitmap: cell.bitmap.slice(), mask: cell.mask.slice(), attr: cell.attr }]));
+      { bitmap: cell.bitmap.slice(), paperOpaque: cell.paperOpaque,
+        attrMask: cell.attrMask, attr: cell.attr }]));
   }
   function cloneLayer(layer) {
     return { ...layer, bitmap: layer.bitmap.slice(), attrs: layer.attrs.slice(),
-      mask: layer.mask.slice(), extra: cloneExtra(layer.extra) };
+      paperMask: layer.paperMask.slice(), attrMask: layer.attrMask.slice(), extra: cloneExtra(layer.extra) };
   }
-  return { offset, attrIndex, emptyLayer, extraKey, layerBit, layerOpaque, layerAttr,
-    writeLayerBit, writeLayerAttr, cloneLayer };
+  return { INK, PAPER, BRIGHT, ATTR_FIELDS, offset, attrIndex, emptyLayer, extraKey,
+    layerBit, layerOpaque, layerPaperOpaque, layerAttr, layerAttrMask,
+    writeLayerBit, writeLayerPaper, writeLayerAttr, clearLayerAttr,
+    restoreAttrFields, restoreAttrMask, cloneLayer };
 })();
 
 window.PIXIE_GEOMETRY = (() => {
@@ -89,6 +140,7 @@ window.PIXIE_GEOMETRY = (() => {
     const bits = new Uint8Array(width * height);
     const colors = new Uint8Array(bits.length);
     const opacity = new Uint8Array(bits.length);
+    const attrPresence = data.attrPresence ? new Uint8Array(bits.length) : undefined;
     for (let y = 0; y < height; y++) {
       const sourceY = Math.min(data.h - 1, Math.floor(y * data.h / height));
       for (let x = 0; x < width; x++) {
@@ -97,9 +149,10 @@ window.PIXIE_GEOMETRY = (() => {
         bits[target] = data.bits[source];
         colors[target] = data.colors[source];
         opacity[target] = data.opacity[source];
+        if (attrPresence) attrPresence[target] = data.attrPresence[source];
       }
     }
-    return { ...data, w: width, h: height, bits, colors, opacity };
+    return { ...data, w: width, h: height, bits, colors, opacity, attrPresence };
   }
 
   function resizedSelection(bounds, handle, dx, dy, snap, width, height) {
@@ -212,9 +265,10 @@ window.PIXIE_GEOMETRY = (() => {
 })();
 
 window.PIXIE_SELECTION = (() => {
-  const { layerBit, layerOpaque, layerAttr, writeLayerBit, writeLayerAttr } = window.PIXIE_LAYER;
+  const { INK, PAPER, layerBit, layerOpaque, layerAttr, layerAttrMask, extraKey, restoreAttrFields,
+    writeLayerBit, writeLayerPaper, writeLayerAttr, clearLayerAttr } = window.PIXIE_LAYER;
   const copyPixels = data => ({ ...data, bits: data.bits.slice(),
-    colors: data.colors.slice(), opacity: data.opacity.slice() });
+    colors: data.colors.slice(), opacity: data.opacity.slice(), attrPresence: data.attrPresence?.slice() });
   const copyMove = move => move ? {
     source: move.source ? { ...move.source } : null, target: { ...move.target },
     sourceLayer: move.sourceLayer, targetLayer: move.targetLayer,
@@ -223,25 +277,50 @@ window.PIXIE_SELECTION = (() => {
   } : null;
   function capture(s, layer, fallbackAttr) {
     const bits = new Uint8Array(s.w * s.h), colors = new Uint8Array(bits.length), opacity = new Uint8Array(bits.length);
+    const attrPresence = new Uint8Array(bits.length);
     for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) {
-      const i = y * s.w + x, sx = s.x + x, sy = s.y + y;
-      bits[i] = layerBit(layer, sx - layer.x, sy - layer.y) ? 1 : 0;
-      colors[i] = layerAttr(layer, sx - layer.x, sy - layer.y, fallbackAttr);
-      const lx = sx - layer.x, ly = sy - layer.y;
+      const i = y * s.w + x;
+      const lx = s.x + x - layer.x, ly = s.y + y - layer.y;
+      bits[i] = layerBit(layer, lx, ly) ? 1 : 0;
+      colors[i] = layerAttr(layer, lx, ly, fallbackAttr);
       opacity[i] = layerOpaque(layer, lx, ly) ? 1 : 0;
+      attrPresence[i] = layerAttrMask(layer, lx, ly);
     }
-    return { x: s.x, y: s.y, w: s.w, h: s.h, bits, colors, opacity };
+    return { x: s.x, y: s.y, w: s.w, h: s.h, bits, colors, opacity, attrPresence };
   }
   function clear(s, layer) {
-    for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) writeLayerBit(layer, x - layer.x, y - layer.y, false, false);
+    for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++)
+      writeLayerBit(layer, x - layer.x, y - layer.y, false);
+    const left = s.x - layer.x, top = s.y - layer.y;
+    const right = left + s.w, bottom = top + s.h;
+    for (let y = Math.ceil(top / 8) * 8; y + 8 <= bottom; y += 8) {
+      for (let x = Math.ceil(left / 8) * 8; x + 8 <= right; x += 8) {
+        writeLayerPaper(layer, x, y, false);
+        clearLayerAttr(layer, x, y);
+      }
+    }
   }
   function stamp(data, x0, y0, layer) {
+    const attributes = data.attrPresence ? new Map() : null;
     for (let y = 0; y < data.h; y++) for (let x = 0; x < data.w; x++) {
-      const dx = x0 + x, dy = y0 + y;
+      const lx = x0 + x - layer.x, ly = y0 + y - layer.y;
       const i = y * data.w + x;
-      if (!data.opacity[i]) continue;
-      writeLayerBit(layer, dx - layer.x, dy - layer.y, !!data.bits[i], true);
-      writeLayerAttr(layer, dx - layer.x, dy - layer.y, data.colors[i]);
+      const mask = data.attrPresence ? restoreAttrFields(data.attrPresence[i]) : 0xff;
+      if (data.opacity[i]) {
+        const on = !!data.bits[i];
+        writeLayerBit(layer, lx, ly, on);
+        writeLayerAttr(layer, lx, ly, data.colors[i], mask | (on ? INK : PAPER));
+        if (!on) writeLayerPaper(layer, lx, ly, true);
+        attributes?.set(extraKey(lx, ly), null);
+      } else if (attributes && mask) {
+        const cell = extraKey(lx, ly);
+        if (attributes.get(cell) !== null) attributes.set(cell, { x: lx, y: ly, attr: data.colors[i], mask });
+      }
+    }
+    if (attributes) {
+      for (const cell of attributes.values()) {
+        if (cell) writeLayerAttr(layer, cell.x, cell.y, cell.attr, cell.mask);
+      }
     }
   }
   return { copyPixels, copyMove, capture, clear, stamp };
@@ -249,14 +328,29 @@ window.PIXIE_SELECTION = (() => {
 
 window.PIXIE_COMPOSITE = (() => {
   const MAX_W = 256, MAX_H = 192;
-  const { offset, attrIndex, layerBit, layerOpaque, layerAttr, extraKey, writeLayerAttr, writeLayerBit } = window.PIXIE_LAYER;
+  const { INK, PAPER, BRIGHT, offset, attrIndex, layerBit, layerOpaque, layerAttr, layerAttrMask, extraKey,
+    writeLayerAttr, writeLayerBit, writeLayerPaper } = window.PIXIE_LAYER;
+  const colorWithBright = (code, bright) => {
+    const color = code & 7;
+    return bright && color ? color + 8 : color;
+  };
   function layerForPreview(index, previews, sourceLayers) {
     return previews?.get(index) || sourceLayers[index];
+  }
+  function brightBelow(layers, layerIndex, background, x, y) {
+    for (let i = layerIndex - 1; i >= 0; i--) {
+      const layer = layers[i];
+      if (!layer.visible) continue;
+      const sx = x - layer.x, sy = y - layer.y;
+      if (layerAttrMask(layer, sx, sy) & BRIGHT) return !!(layerAttr(layer, sx, sy) & BRIGHT);
+    }
+    return background >= 8;
   }
   function compositePixels(previews, sourceLayers, background, W, H) {
     const imageColors = new Uint8Array(MAX_W * MAX_H);
     if (background >= 0) imageColors.fill(background);
     const coverage = new Uint8Array(W * H);
+    const pixelBright = new Uint8Array(W * H);
     const cellOwner = new Int16Array(768).fill(-1);
     const paperOwner = new Int16Array(768).fill(-1);
     const paperAttr = new Uint8Array(768);
@@ -268,30 +362,44 @@ window.PIXIE_COMPOSITE = (() => {
         const sy = y - layer.y;
         for (let x = 0; x < W; x++) {
           const sx = x - layer.x;
-          if (!layerOpaque(layer, sx, sy)) continue;
+          const opaque = layerOpaque(layer, sx, sy);
+          const setsBright = !!(layerAttrMask(layer, sx, sy) & BRIGHT);
+          if (!opaque && !setsBright) continue;
           const attr = layerAttr(layer, sx, sy);
+          const pixel = y * W + x, colorIndex = y * MAX_W + x;
+          if (setsBright) pixelBright[pixel] = (attr & BRIGHT ? 2 : 1) | (opaque ? 0 : 4);
+          const bright = (pixelBright[pixel] & 3) ? !!(pixelBright[pixel] & 2) : background >= 8;
+          if (!opaque) {
+            // Only an explicitly set BRIGHT affects the color beneath transparent PAPER.
+            imageColors[colorIndex] = colorWithBright(imageColors[colorIndex], bright);
+            continue;
+          }
           const on = layerBit(layer, sx, sy);
           const color = on ? attr & 7 : (attr >> 3) & 7;
           const cell = attrIndex(x, y);
           cellOwner[cell] = index;
-          if (!on) { paperOwner[cell] = index; paperAttr[cell] = attr; }
-          imageColors[y * MAX_W + x] = attr & 64 && color ? color + 8 : color;
-          coverage[y * W + x] = 1;
+          if (!on) {
+            paperOwner[cell] = index;
+            paperAttr[cell] = (attr & ~BRIGHT) | (bright ? BRIGHT : 0);
+          }
+          imageColors[colorIndex] = colorWithBright(color, bright);
+          coverage[pixel] = 1;
         }
       }
     }
-    return { imageColors, coverage, cellOwner, paperOwner, paperAttr };
+    return { imageColors, coverage, pixelBright, cellOwner, paperOwner, paperAttr };
   }
   function flatten(previews, sourceLayers, background, ignoreTransparency, W, H, colorDistance) {
     const visible = sourceLayers.map((layer, index) => layerForPreview(index, previews, sourceLayers))
       .filter(layer => layer.visible);
     if (visible.length === 1 && visible[0].x === 0 && visible[0].y === 0 &&
-        visible[0].mask.every(byte => byte === 0xff)) {
+        visible[0].paperMask.every(byte => byte === 1) &&
+        visible[0].attrMask.every(mask => mask & BRIGHT)) {
       const direct = new Uint8Array(6912);
       direct.set(visible[0].bitmap); direct.set(visible[0].attrs, 6144);
       return direct;
     }
-    const { imageColors, coverage, cellOwner, paperOwner, paperAttr } =
+    const { imageColors, coverage, pixelBright, cellOwner, paperOwner, paperAttr } =
       compositePixels(previews, sourceLayers, background, W, H);
     const result = new Uint8Array(6912);
     const counts = new Uint8Array(16);
@@ -299,24 +407,40 @@ window.PIXIE_COMPOSITE = (() => {
       for (let cellX = 0; cellX < W; cellX += 8) {
         counts.fill(0);
         const used = [];
+        let brightMask = 0, emptyBrightMask = 0, brightOverride = false;
         for (let py = cellY; py < cellY + 8; py++) {
           for (let px = cellX; px < cellX + 8; px++) {
-            if (ignoreTransparency && (px >= W || py >= H || !coverage[py * W + px])) continue;
+            const inside = px < W && py < H;
+            const index = py * W + px;
+            const covered = inside && coverage[index];
+            if (inside) {
+              const brightness = pixelBright[index];
+              if (covered) {
+                brightMask |= brightness & 3;
+                if (brightness & 4) brightOverride = true;
+              } else emptyBrightMask |= brightness & 3;
+            }
+            if (ignoreTransparency && !covered) continue;
             const pixel = py * MAX_W + px, color = imageColors[pixel];
             if (!counts[color]) used.push(color);
             counts[color]++;
           }
         }
+        brightMask ||= emptyBrightMask;
         let bestScore = Infinity, bestInkUse = Infinity;
         let bestBright = 0, bestInk = 0, bestPaper = 0;
         const cell = attrIndex(cellX, cellY);
-        if (cellOwner[cell] >= 0 && paperOwner[cell] === cellOwner[cell]) {
+        if (cellOwner[cell] >= 0 && paperOwner[cell] === cellOwner[cell] &&
+            (!brightOverride || brightMask !== 3)) {
           const attr = paperAttr[cell];
-          bestBright = (attr >> 6) & 1;
+          bestBright = brightOverride ? Number(brightMask === 2) : (attr >> 6) & 1;
           bestInk = attr & 7;
           bestPaper = (attr >> 3) & 7;
         } else {
-          for (let brightState = 0; brightState < 2; brightState++) {
+          // Keep a shared BRIGHT from visible layer pixels. The canvas background only fills gaps.
+          const firstBright = brightMask === 2 ? 1 : 0;
+          const lastBright = brightMask === 1 ? 0 : 1;
+          for (let brightState = firstBright; brightState <= lastBright; brightState++) {
             for (let paperColor = 0; paperColor < 8; paperColor++) {
               const paperCode = brightState && paperColor ? paperColor + 8 : paperColor;
               for (let inkColor = 0; inkColor < 8; inkColor++) {
@@ -352,16 +476,15 @@ window.PIXIE_COMPOSITE = (() => {
     }
     return result;
   }
-  function forEachOpaquePixel(layer, visit) {
+  function forEachLayerPixel(layer, visit) {
     for (let y = 0; y < MAX_H; y++) for (let x = 0; x < MAX_W; x++) {
-      if (layerOpaque(layer, x, y)) visit(x + layer.x, y + layer.y, layer, x, y);
+      visit(x + layer.x, y + layer.y, x, y);
     }
-    for (const [key, cell] of layer.extra || []) {
+    for (const key of layer.extra?.keys() || []) {
       const [cellX, cellY] = key.split(',').map(Number);
       for (let row = 0; row < 8; row++) for (let col = 0; col < 8; col++) {
-        if (!(cell.mask[row] & (128 >> col))) continue;
         const x = cellX * 8 + col, y = cellY * 8 + row;
-        visit(x + layer.x, y + layer.y, layer, x, y);
+        visit(x + layer.x, y + layer.y, x, y);
       }
     }
   }
@@ -369,34 +492,61 @@ window.PIXIE_COMPOSITE = (() => {
     const inside = (x, y) => x >= 0 && x < W && y >= 0 && y < H;
     const cells = new Map();
     for (const [order, layer] of pair.entries()) {
-      forEachOpaquePixel(layer, (x, y, source, sx, sy) => {
+      forEachLayerPixel(layer, (x, y, sx, sy) => {
         if (inside(x, y)) return;
+        const opaque = layerOpaque(layer, sx, sy);
+        const setsBright = !!(layerAttrMask(layer, sx, sy) & BRIGHT);
+        if (!opaque && !setsBright) return;
         const key = extraKey(x, y);
         if (!cells.has(key)) cells.set(key, []);
-        const attr = layerAttr(source, sx, sy);
-        const color = layerBit(source, sx, sy) ? attr & 7 : attr >> 3 & 7;
-        cells.get(key).push({ x, y, color: attr & 64 && color ? color + 8 : color, weight: order ? 4 : 1 });
+        const attr = layerAttr(layer, sx, sy);
+        const color = layerBit(layer, sx, sy) ? attr & 7 : attr >> 3 & 7;
+        const brightness = setsBright ? (attr & BRIGHT ? 2 : 1) : 0;
+        cells.get(key).push({ x, y, color: opaque ? color : -1, brightness, weight: order ? 4 : 1 });
       });
     }
     for (const [key, outside] of cells) {
       const [cellX, cellY] = key.split(',').map(Number);
       const x0 = cellX * 8, y0 = cellY * 8;
       const colors = new Int8Array(64).fill(-1), weights = new Uint8Array(64);
+      const brightness = new Uint8Array(64);
       for (let row = 0; row < 8; row++) for (let col = 0; col < 8; col++) {
         const x = x0 + col, y = y0 + row;
-        if (!inside(x, y) || !layerOpaque(merged, x, y)) continue;
+        if (!inside(x, y)) continue;
+        const opaque = layerOpaque(merged, x, y);
+        const setsBright = !!(layerAttrMask(merged, x, y) & BRIGHT);
+        if (!opaque && !setsBright) continue;
         const attr = layerAttr(merged, x, y);
         const color = layerBit(merged, x, y) ? attr & 7 : attr >> 3 & 7;
         const index = row * 8 + col;
-        colors[index] = attr & 64 && color ? color + 8 : color;
-        weights[index] = 4;
+        const bright = setsBright && !!(attr & BRIGHT);
+        if (setsBright) brightness[index] = bright ? 2 : 1;
+        if (opaque) {
+          colors[index] = colorWithBright(color, bright);
+          weights[index] = 4;
+        }
       }
       for (const pixel of outside) {
         const index = (pixel.y - y0) * 8 + pixel.x - x0;
-        colors[index] = pixel.color; weights[index] = pixel.weight;
+        if (pixel.brightness) brightness[index] = pixel.brightness;
+        const bright = brightness[index] === 2;
+        if (pixel.color >= 0) {
+          colors[index] = colorWithBright(pixel.color, bright);
+          weights[index] = pixel.weight;
+        } else if (pixel.brightness && colors[index] >= 0) {
+          colors[index] = colorWithBright(colors[index], bright);
+        }
       }
+      let brightMask = 0, emptyBrightMask = 0;
+      for (let i = 0; i < 64; i++) {
+        if (colors[i] >= 0) brightMask |= brightness[i];
+        else emptyBrightMask |= brightness[i];
+      }
+      brightMask ||= emptyBrightMask;
       let bestScore = Infinity, bestInk = 0, bestPaper = 0, bestBright = 0;
-      for (let brightState = 0; brightState < 2; brightState++) {
+      const firstBright = brightMask === 2 ? 1 : 0;
+      const lastBright = brightMask === 1 ? 0 : 1;
+      for (let brightState = firstBright; brightState <= lastBright; brightState++) {
         for (let paper = 0; paper < 8; paper++) for (let ink = 0; ink < 8; ink++) {
           const paperCode = brightState && paper ? paper + 8 : paper;
           const inkCode = brightState && ink ? ink + 8 : ink;
@@ -410,33 +560,41 @@ window.PIXIE_COMPOSITE = (() => {
           }
         }
       }
-      writeLayerAttr(merged, x0, y0, bestInk | bestPaper << 3 | bestBright << 6);
+      const mask = (colors.some(color => color >= 0) ? INK | PAPER : 0) | (brightMask ? BRIGHT : 0);
+      writeLayerAttr(merged, x0, y0, bestInk | bestPaper << 3 | bestBright << 6, mask);
       const inkCode = bestBright && bestInk ? bestInk + 8 : bestInk;
       const paperCode = bestBright && bestPaper ? bestPaper + 8 : bestPaper;
+      let opaquePaper = 0, transparentPaper = 0;
       for (let i = 0; i < 64; i++) {
         const x = x0 + i % 8, y = y0 + Math.floor(i / 8), opaque = colors[i] >= 0;
         const on = opaque && colorDistance[colors[i]][inkCode] < colorDistance[colors[i]][paperCode];
-        writeLayerBit(merged, x, y, on, opaque);
+        writeLayerBit(merged, x, y, on);
+        if (!on) { if (opaque) opaquePaper++; else transparentPaper++; }
       }
+      writeLayerPaper(merged, x0, y0, opaquePaper > transparentPaper);
     }
   }
-  return { layerForPreview, compositePixels, flatten, mergeOffscreenPixels };
+  return { layerForPreview, brightBelow, compositePixels, flatten, mergeOffscreenPixels };
 })();
 
 window.PIXIE_DISPLAY = (() => {
   const MAX_W = 256;
-  const { offset, attrIndex, layerBit, layerOpaque, layerAttr } = window.PIXIE_LAYER;
+  const { BRIGHT, offset, attrIndex, layerBit, layerOpaque, layerAttr, layerAttrMask } = window.PIXIE_LAYER;
 
-  function topSoloPixel(soloLayers, x, y) {
+  function topSoloPixel(soloLayers, x, y, background) {
+    let color = null, bright = null;
     for (let index = soloLayers.length - 1; index >= 0; index--) {
       const layer = soloLayers[index];
       const sx = x - layer.x, sy = y - layer.y;
-      if (!layerOpaque(layer, sx, sy)) continue;
       const attr = layerAttr(layer, sx, sy);
-      const color = layerBit(layer, sx, sy) ? attr & 7 : (attr >> 3) & 7;
-      return { attr, color: attr & 64 && color ? color + 8 : color };
+      if (bright === null && (layerAttrMask(layer, sx, sy) & BRIGHT)) bright = !!(attr & BRIGHT);
+      if (color === null && layerOpaque(layer, sx, sy)) {
+        color = layerBit(layer, sx, sy) ? attr & 7 : (attr >> 3) & 7;
+      }
+      if (color !== null && bright !== null) break;
     }
-    return null;
+    if (color === null) return null;
+    return color && (bright ?? background >= 8) ? color + 8 : color;
   }
 
   function renderNormal(ctx, width, height, scr, raw, coverage, zxPreview, paletteRgb) {
@@ -456,7 +614,7 @@ window.PIXIE_DISPLAY = (() => {
     return image;
   }
 
-  function renderSolo(ctx, width, height, scr, raw, coverage, soloLayers, zxPreview, paletteRgb) {
+  function renderSolo(ctx, width, height, scr, raw, coverage, soloLayers, zxPreview, paletteRgb, background) {
     const image = ctx.createImageData(width, height), pixels = image.data;
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       const index = y * width + x, pixel = index * 4;
@@ -469,9 +627,9 @@ window.PIXIE_DISPLAY = (() => {
       }
       let rgb = paletteRgb[color];
       let alpha = coverage && !coverage[index] ? 0 : 255;
-      const soloPixel = topSoloPixel(soloLayers, x, y);
-      if (soloPixel) { rgb = paletteRgb[soloPixel.color]; alpha = 255; }
-      const dimmed = !soloPixel;
+      const soloColor = topSoloPixel(soloLayers, x, y, background);
+      if (soloColor !== null) { rgb = paletteRgb[soloColor]; alpha = 255; }
+      const dimmed = soloColor === null;
       pixels[pixel] = dimmed ? Math.round(rgb[0] * 0.28) : rgb[0];
       pixels[pixel + 1] = dimmed ? Math.round(rgb[1] * 0.28) : rgb[1];
       pixels[pixel + 2] = dimmed ? Math.round(rgb[2] * 0.28) : rgb[2];
@@ -507,7 +665,15 @@ window.PIXIE_DISPLAY = (() => {
 
 window.PIXIE_PROJECT = (() => {
   const MAX_W = 256, MAX_H = 192;
+  const { INK, PAPER, BRIGHT, restoreAttrMask } = window.PIXIE_LAYER;
+  const validAttrMask = mask => Number.isInteger(mask) && mask >= 0 && mask <= (INK | PAPER | BRIGHT)
+    && [INK, PAPER, BRIGHT].every(field => !(mask & field) || (mask & field) === field);
   const offset = (x, y) => ((y & 0xc0) << 5) | ((y & 7) << 8) | ((y & 0x38) << 2) | (x >> 3);
+  function bitCount(byte) {
+    let count = 0;
+    for (; byte; byte &= byte - 1) count++;
+    return count;
+  }
   function base64(bytes) { return btoa(String.fromCharCode(...bytes)); }
   function decodeBase64(value, length, tr) {
     const bytes = Uint8Array.from(atob(value), char => char.charCodeAt(0));
@@ -526,12 +692,13 @@ window.PIXIE_PROJECT = (() => {
         `visible = ${layer.visible}`, `solo = ${!!layer.solo}`, `x = ${layer.x}`, `y = ${layer.y}`,
         `bitmap_base64 = "${base64(layer.bitmap)}"`,
         `attrs_base64 = "${base64(layer.attrs)}"`,
-        `mask_base64 = "${base64(layer.mask)}"`);
+        `paper_mask_base64 = "${base64(layer.paperMask)}"`,
+        `attr_mask_base64 = "${base64(layer.attrMask)}"`);
       for (const [key, cell] of layer.extra || []) {
         const [cellX, cellY] = key.split(',').map(Number);
         lines.push('', '[[layer.extra]]', `cell_x = ${cellX}`, `cell_y = ${cellY}`,
-          `bitmap_base64 = "${base64(cell.bitmap)}"`, `mask_base64 = "${base64(cell.mask)}"`,
-          `attr = ${cell.attr}`);
+          `bitmap_base64 = "${base64(cell.bitmap)}"`, `paper_opaque = ${cell.paperOpaque}`,
+          `attr_mask = ${cell.attrMask}`, `attr = ${cell.attr}`);
       }
     }
     for (const reference of references) {
@@ -542,6 +709,56 @@ window.PIXIE_PROJECT = (() => {
         `image_data = ${JSON.stringify(reference.dataUrl)}`);
     }
     return lines.join('\n') + '\n';
+  }
+  function migrateLegacyLayer(layer, mask, extraMasks) {
+    // Mixed per-pixel PAPER coverage becomes INK pixels on a layer underneath.
+    const paperLayer = { name: `${layer.name} (PAPER)`, visible: layer.visible, solo: layer.solo,
+      x: layer.x, y: layer.y, bitmap: new Uint8Array(6144),
+      attrs: new Uint8Array(768).fill(0x47), paperMask: new Uint8Array(768), extra: new Map() };
+    let needsPaperLayer = false;
+    for (let cy = 0; cy < 24; cy++) for (let cx = 0; cx < 32; cx++) {
+      const cell = cy * 32 + cx;
+      let paperPixels = 0, visiblePaper = 0, hiddenInk = 0;
+      const paperRows = new Uint8Array(8);
+      for (let row = 0; row < 8; row++) {
+        const at = offset(cx * 8, cy * 8 + row);
+        const bits = layer.bitmap[at], coverage = mask[at];
+        paperRows[row] = ~bits & coverage;
+        paperPixels += 8 - bitCount(bits);
+        visiblePaper += bitCount(paperRows[row]);
+        hiddenInk += bitCount(bits & ~coverage);
+        layer.bitmap[at] = bits & coverage;
+      }
+      if (paperPixels && paperPixels === visiblePaper && !hiddenInk) {
+        layer.paperMask[cell] = 1;
+      } else if (visiblePaper) {
+        needsPaperLayer = true;
+        const attr = layer.attrs[cell];
+        paperLayer.attrs[cell] = (attr & 64) | ((attr >> 3) & 7);
+        for (let row = 0; row < 8; row++)
+          paperLayer.bitmap[offset(cx * 8, cy * 8 + row)] = paperRows[row];
+      }
+    }
+    for (const [key, oldMask] of extraMasks) {
+      const cell = layer.extra.get(key);
+      let paperPixels = 0, visiblePaper = 0, hiddenInk = 0;
+      const paperRows = new Uint8Array(8);
+      for (let row = 0; row < 8; row++) {
+        const bits = cell.bitmap[row], coverage = oldMask[row];
+        paperRows[row] = ~bits & coverage;
+        paperPixels += 8 - bitCount(bits);
+        visiblePaper += bitCount(paperRows[row]);
+        hiddenInk += bitCount(bits & ~coverage);
+        cell.bitmap[row] = bits & coverage;
+      }
+      cell.paperOpaque = !!(paperPixels && paperPixels === visiblePaper && !hiddenInk);
+      if (!cell.paperOpaque && visiblePaper) {
+        needsPaperLayer = true;
+        paperLayer.extra.set(key, { bitmap: paperRows,
+          paperOpaque: false, attr: (cell.attr & 64) | ((cell.attr >> 3) & 7) });
+      }
+    }
+    return (needsPaperLayer ? [paperLayer, layer] : [layer]).map(restoreAttrMask);
   }
   function parseProject(source, tr, trace) {
     const parsed = { layers: [], references: [] };
@@ -566,7 +783,7 @@ window.PIXIE_PROJECT = (() => {
       current[match[1]] = value.startsWith('"') ? JSON.parse(value)
         : value === 'true' ? true : value === 'false' ? false : Number(value);
     }
-    if (!parsed.layers.length || parsed.layers.length > 32 ||
+    if (!parsed.layers.length || parsed.layers.length > 128 ||
         !Number.isInteger(parsed.active) || parsed.active < 0 || parsed.active >= parsed.layers.length) {
       throw new Error(tr('Unsupported layer project'));
     }
@@ -580,7 +797,9 @@ window.PIXIE_PROJECT = (() => {
       throw new Error(tr('Invalid background color'));
     if (typeof parsed.zx_preview !== 'boolean')
       throw new Error(tr('Invalid ZX preview setting'));
-    const loaded = parsed.layers.map((item, index) => {
+    const loaded = [];
+    let activeLoaded = 0;
+    for (const [index, item] of parsed.layers.entries()) {
       if (typeof item.name !== 'string' || typeof item.visible !== 'boolean' ||
           (item.solo !== undefined && typeof item.solo !== 'boolean') ||
           (item.solo && !item.visible) ||
@@ -589,19 +808,13 @@ window.PIXIE_PROJECT = (() => {
       }
       const bitmap = decodeBase64(item.bitmap_base64, 6144, tr);
       const attrs = decodeBase64(item.attrs_base64, 768, tr);
-      let mask;
-      if (item.mask_base64 === undefined) {
-        mask = index === 0 ? new Uint8Array(6144).fill(0xff) : bitmap.slice();
-        if (index !== 0) {
-          for (let cellY = 0; cellY < 24; cellY++) {
-            for (let cellX = 0; cellX < 32; cellX++) {
-              if (!((attrs[cellY * 32 + cellX] >> 3) & 7)) continue;
-              for (let row = 0; row < 8; row++) mask[offset(cellX * 8, cellY * 8 + row)] = 0xff;
-            }
-          }
-        }
-      } else mask = decodeBase64(item.mask_base64, 6144, tr);
+      const legacy = item.paper_mask_base64 === undefined;
+      const paperMask = legacy ? new Uint8Array(768) : decodeBase64(item.paper_mask_base64, 768, tr);
+      const attrMask = item.attr_mask_base64 === undefined ? null : decodeBase64(item.attr_mask_base64, 768, tr);
+      if (paperMask.some(value => value > 1) || attrMask?.some(value => value !== 1 && !validAttrMask(value)))
+        throw new Error(tr('Invalid layer properties'));
       const extra = new Map();
+      const extraMasks = new Map();
       for (const cell of item.extra || []) {
         if (!Number.isInteger(cell.cell_x) || !Number.isInteger(cell.cell_y) ||
             !Number.isInteger(cell.attr) || cell.attr < 0 || cell.attr > 127 ||
@@ -609,12 +822,32 @@ window.PIXIE_PROJECT = (() => {
           throw new Error(tr('Invalid layer properties'));
         const key = `${cell.cell_x},${cell.cell_y}`;
         if (extra.has(key)) throw new Error(tr('Invalid layer properties'));
+        if (!legacy && typeof cell.paper_opaque !== 'boolean')
+          throw new Error(tr('Invalid layer properties'));
+        if (cell.attr_mask !== undefined && !validAttrMask(cell.attr_mask))
+          throw new Error(tr('Invalid layer properties'));
+        if (attrMask && cell.attr_mask === undefined && typeof cell.attr_present !== 'boolean')
+          throw new Error(tr('Invalid layer properties'));
         extra.set(key, { bitmap: decodeBase64(cell.bitmap_base64, 8, tr),
-          mask: decodeBase64(cell.mask_base64, 8, tr), attr: cell.attr });
+          paperOpaque: legacy ? false : cell.paper_opaque, attrMask: cell.attr_mask,
+          attrPresent: cell.attr_present, attr: cell.attr });
+        if (legacy) extraMasks.set(key, decodeBase64(cell.mask_base64 || cell.bitmap_base64, 8, tr));
       }
-      return { name: item.name, visible: item.visible, solo: item.solo ?? false, x: item.x, y: item.y,
-        bitmap, attrs, mask, extra };
-    });
+      const layer = { name: item.name, visible: item.visible, solo: item.solo ?? false,
+        x: item.x, y: item.y, bitmap, attrs, paperMask, attrMask, extra };
+      if (legacy) {
+        let mask;
+        if (item.mask_base64 === undefined) {
+          mask = index === 0 ? new Uint8Array(6144).fill(0xff) : bitmap.slice();
+          if (index !== 0) for (let cy = 0; cy < 24; cy++) for (let cx = 0; cx < 32; cx++) {
+            if (!((attrs[cy * 32 + cx] >> 3) & 7)) continue;
+            for (let row = 0; row < 8; row++) mask[offset(cx * 8, cy * 8 + row)] = 0xff;
+          }
+        } else mask = decodeBase64(item.mask_base64, 6144, tr);
+        loaded.push(...migrateLegacyLayer(layer, mask, extraMasks));
+      } else loaded.push(restoreAttrMask(layer));
+      if (index === parsed.active) activeLoaded = loaded.length - 1;
+    }
     const loadedReferences = parsed.references.map(item => {
       if (typeof item.name !== 'string' || typeof item.visible !== 'boolean' ||
           !Number.isFinite(item.opacity) || item.opacity < 0 || item.opacity > 1 ||
@@ -631,35 +864,24 @@ window.PIXIE_PROJECT = (() => {
       const name = `trace_${key.replace(/[A-Z]/g, letter => '_' + letter.toLowerCase())}`;
       if (parsed[name] !== undefined) storedTrace[key] = parsed[name];
     }
-    return { layers: loaded, references: loadedReferences, activeLayer: parsed.active,
+    return { layers: loaded, references: loadedReferences, activeLayer: activeLoaded,
       background, zxPreview: parsed.zx_preview, width, height,
       traceSettings: trace.normalize(storedTrace) };
   }
-  return { projectText, parseProject };
+  return { projectText, parseProject, migrateLegacyLayer };
 })();
 
 window.PIXIE_DRAW = (() => {
-  const { layerAttr, layerBit, layerOpaque } = window.PIXIE_LAYER;
+  const { layerAttr, layerBit, layerOpaque, layerPaperOpaque } = window.PIXIE_LAYER;
   const { rectangle, cellPoint, walkLine, ellipseOutline, connectedArea } = window.PIXIE_GEOMETRY;
-  function create({ getState, setBit, setAttr, paintAttrCell, paintAttributeBlock, drawingAttr, remember }) {
+  function create({ getState, setBit, paintAttrCell, paintAttributeBlock, remember }) {
     function paintPixel(x, y, on) {
-      const { inkTransparent, paperTransparent } = getState();
-      if (on && !inkTransparent) {
-        setBit(x, y, true, true);
-        paintAttrCell(x, y, !paperTransparent);
-      } else setBit(x, y, false, on ? false : !paperTransparent);
+      setBit(x, y, on);
+      if (on) paintAttrCell(x, y);
     }
-    function paintSquare(x, y, on) {
-      const { strokeWidth } = getState();
-      const offset = Math.floor((strokeWidth - 1) / 2);
-      for (let dy = 0; dy < strokeWidth; dy++)
-        for (let dx = 0; dx < strokeWidth; dx++)
-          paintPixel(x - offset + dx, y - offset + dy, on);
-    }
-    function paintBrush(x, y, on, forcedShape = null) {
+    function paintBrush(x, y, on, forcedShape) {
       const { strokeWidth, brushShape } = getState();
-      const shape = forcedShape || brushShape;
-      if (shape === 'square') { paintSquare(x, y, on); return; }
+      const shape = forcedShape ?? brushShape;
       const offset = Math.floor((strokeWidth - 1) / 2);
       const center = (strokeWidth - 1) / 2;
       const radiusSquared = (strokeWidth / 2) ** 2;
@@ -678,7 +900,7 @@ window.PIXIE_DRAW = (() => {
       for (let dy = 0; dy < strokeWidth; dy++) {
         for (let dx = 0; dx < strokeWidth; dx++) {
           const distance = (dx - center) ** 2 + (dy - center) ** 2;
-          if (distance > radiusSquared) continue;
+          if (shape !== 'square' && distance > radiusSquared) continue;
           paintPixel(x - offset + dx, y - offset + dy, on);
         }
       }
@@ -731,21 +953,24 @@ window.PIXIE_DRAW = (() => {
       }
     }
     function fillArea(point, forceErase, previousSelection) {
-      const { layer, width, height, attrMode, inkTransparent, paperTransparent } = getState();
+      const { layer, width, height, attrMode } = getState();
       const sx = point.x - layer.x, sy = point.y - layer.y;
       if (attrMode) {
         const left = Math.floor(-layer.x / 8), top = Math.floor(-layer.y / 8);
         const columns = Math.floor((width - 1 - layer.x) / 8) - left + 1;
         const rows = Math.floor((height - 1 - layer.y) / 8) - top + 1;
         const startX = Math.floor(sx / 8) - left, startY = Math.floor(sy / 8) - top;
-        const source = layerAttr(layer, sx, sy);
+        const source = layerAttr(layer, sx, sy) | (layerPaperOpaque(layer, sx, sy) ? 128 : 0);
         const queue = connectedArea(columns, rows, startX, startY,
-          (x, y) => layerAttr(layer, (left + x) * 8, (top + y) * 8) === source);
+          (x, y) => {
+            const px = (left + x) * 8, py = (top + y) * 8;
+            return (layerAttr(layer, px, py) | (layerPaperOpaque(layer, px, py) ? 128 : 0)) === source;
+          });
         remember(previousSelection);
         for (const cell of queue) {
           const x = cell % columns, y = Math.floor(cell / columns);
           paintAttributeBlock(layer.x + (left + x) * 8, layer.y + (top + y) * 8,
-            !forceErase && (!inkTransparent || !paperTransparent));
+            !forceErase);
         }
         return;
       }
@@ -761,15 +986,10 @@ window.PIXIE_DRAW = (() => {
       remember(previousSelection);
       for (const cell of queue) {
         const x = cell % width, y = Math.floor(cell / width);
-        if (forceErase || inkTransparent) setBit(x, y, false, forceErase && !paperTransparent);
-        else {
-          const attribute = drawingAttr(x, y);
-          setBit(x, y, true, true);
-          setAttr(x, y, attribute);
-        }
+        paintPixel(x, y, !forceErase);
       }
     }
-    return { paintBrush, brushLine, line, cellLine, paintShape, paintAttributeShape, fillArea };
+    return { paintBrush, brushLine, line, paintShape, paintAttributeShape, fillArea };
   }
   return { create };
 })();
