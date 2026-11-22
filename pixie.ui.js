@@ -49,6 +49,7 @@ window.PIXIE_I18N = (() => {
       '#paper-swatches': [null, 'PAPER color'],
       '#bright-swatches': [null, 'BRIGHT'],
       '#swap': ['Swap INK and PAPER (I)', 'Swap INK and PAPER'],
+      '#pick-paper-color': ['Make color PAPER', 'Make color PAPER'],
       '#grid': ['Grid: pixels from 8× (G)', 'Grid'],
       '#zx-preview': ['Preview ZX attributes (Z)', 'Preview ZX attributes'],
       '.tool-rail': [null, 'Tools'],

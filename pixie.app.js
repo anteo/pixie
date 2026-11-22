@@ -64,6 +64,8 @@
     let ink = 7, paper = 0, inkUnchanged = false, paperUnchanged = true;
     const nextBrightMode = { on: 'off', off: 'keep', keep: 'on' };
     let brightMode = 'on', gridEnabled = false, zxPreview = true, backgroundCode = 0;
+    const paperColorPicker = document.querySelector('#pick-paper-color');
+    let pickingPaperColor = false;
     const backgroundUsesBright = () => brightMode === 'keep' ? backgroundCode >= 8 : brightMode === 'on';
     const backgroundSwatches = document.querySelector('#background-swatches');
     const { updateBackgroundSwatches, updateSwatches } = window.PIXIE_PALETTE.bind({
@@ -827,6 +829,10 @@
       traceControlsUI.schedule(() => changeTraceArea(area, target), 50);
     }
     function updateCanvasCursor(p = cursorPoint, clientX = null, clientY = null) {
+      if (pickingPaperColor) {
+        screen.style.cursor = '';
+        return;
+      }
       if (tracePreview) {
         const rect = screen.getBoundingClientRect();
         const hit = traceDrag?.kind || (p && traceHit(rect.left + (p.x + 0.5) * rect.width / W,
@@ -849,6 +855,7 @@
         : tool === 'text' ? 'text' : 'crosshair');
     }
     function setTool(name) {
+      if (pickingPaperColor) setPaperColorPicking(false);
       if (tool === 'line' && name !== 'line') stopLineSession();
       if (rectangleSession && name !== rectangleSession.action) stopRectangleSession();
       if (name !== 'select' && tracePreview) cancelTrace(false);
@@ -929,6 +936,38 @@
       pendingMove = null;
       tracePreview = null;
       updateReferenceFrame();
+    }
+    function setPaperColorPicking(enabled) {
+      pickingPaperColor = enabled;
+      paperColorPicker.classList.toggle('active', enabled);
+      paperColorPicker.setAttribute('aria-pressed', String(enabled));
+      stage.classList.toggle('picking-paper', enabled);
+      updateCanvasCursor();
+    }
+    function pickPaperColor({ x, y }) {
+      const previews = pendingMove ? pendingPreviewLayers() : null;
+      const index = pendingMove?.targetLayer ?? activeLayer;
+      const layer = layerForPreview(index, previews), sx = x - layer.x, sy = y - layer.y;
+      if (!layerOpaque(layer, sx, sy)) {
+        note(tr('Pick an opaque pixel on the active layer.'));
+        return;
+      }
+      const attr = layerAttr(layer, sx, sy);
+      const color = layerBit(layer, sx, sy) ? attr & INK : (attr & PAPER) >> 3;
+      const result = window.PIXIE_COMPOSITE.makeColorPaper({
+        index, color, selection, previews, layers, background: backgroundCode, W, H, colorDistance,
+      });
+      setPaperColorPicking(false);
+      if (!result.count) {
+        note(tr('No cells can be changed for this color while preserving the image.'));
+        return;
+      }
+      remember();
+      finishPendingMove();
+      Object.assign(layers[index], result.layer);
+      render();
+      previewText();
+      note(tr('PAPER: {color} · Cells changed: {count}', { color: colors[color], count: result.count }));
     }
     function removeSelectionPixels() {
       if (tracePreview?.move === pendingMove) { cancelTrace(false); return; }
@@ -1120,6 +1159,11 @@
       return false;
     }
     function cancelDrawingGesture() {
+      if (pickingPaperColor) {
+        setPaperColorPicking(false);
+        note(tr('Color picking cancelled.'));
+        return true;
+      }
       if (textDrag) {
         const current = textDrag;
         textDrag = null;
@@ -1274,6 +1318,13 @@
       if (tool === 'draw' || tool === 'rect' || tool === 'fill-rect' || tool === 'ellipse' || tool === 'fill') event.preventDefault();
     });
     screen.addEventListener('pointerdown', event => {
+      if (pickingPaperColor) {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        const p = point(event);
+        if (inside(p.x, p.y)) pickPaperColor(p);
+        return;
+      }
       if (tracePreview) {
         if (event.button === 0) beginTraceDrag(event, point(event));
         return;
@@ -1611,6 +1662,19 @@
       [ink, paper] = [paper, ink];
       [inkUnchanged, paperUnchanged] = [paperUnchanged, inkUnchanged];
       updateSwatches(); previewText(); refreshPolyline(); refreshRectangle();
+    };
+    paperColorPicker.onclick = () => {
+      if (pickingPaperColor) { cancelDrawingGesture(); return; }
+      if (tracePreview) {
+        note(tr('Apply tracing before changing the PAPER color.'));
+        return;
+      }
+      if (shapePress || drag || textDrag) return;
+      stopLineSession();
+      stopRectangleSession();
+      setPaperColorPicking(true);
+      note(tr(selection ? 'Pick a PAPER color for the selection. Esc cancels.'
+        : 'Pick a PAPER color for the active layer. Esc cancels.'));
     };
     function chooseBright(mode) {
       if (mode === brightMode) return;

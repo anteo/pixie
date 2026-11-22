@@ -110,10 +110,46 @@ window.PIXIE_LAYER = (() => {
     return { ...layer, bitmap: layer.bitmap.slice(), attrs: layer.attrs.slice(),
       paperMask: layer.paperMask.slice(), attrMask: layer.attrMask.slice(), extra: cloneExtra(layer.extra) };
   }
+  function cellsWithInkColor(layer, color, selection) {
+    const cells = [];
+    function consider(x, y) {
+      if (selection) {
+        const left = layer.x + x, top = layer.y + y;
+        if (left + 8 <= selection.x || left >= selection.x + selection.w ||
+            top + 8 <= selection.y || top >= selection.y + selection.h) return;
+      }
+      const attr = layerAttr(layer, x, y);
+      if ((attr & INK) !== color) return;
+      const paperOpaque = layerPaperOpaque(layer, x, y);
+      if (paperOpaque && ((attr & PAPER) >> 3) === color) return;
+      let inkPixels = 0;
+      for (let dy = 0; dy < 8; dy++) for (let dx = 0; dx < 8; dx++) {
+        if (layerBit(layer, x + dx, y + dy)) inkPixels++;
+      }
+      // A flipped bitmap can preserve opacity only when all 64 pixels are covered.
+      if (inkPixels && (paperOpaque || inkPixels === 64)) cells.push({ x, y });
+    }
+    for (let y = 0; y < MAX_H; y += 8) for (let x = 0; x < MAX_W; x += 8) consider(x, y);
+    for (const key of layer.extra.keys()) {
+      const [x, y] = key.split(',').map(Number);
+      consider(x * 8, y * 8);
+    }
+    return cells;
+  }
+  function swapCellColorRoles(layer, { x, y }) {
+    const attr = layerAttr(layer, x, y);
+    const colors = ((attr & INK) << 3) | ((attr & PAPER) >> 3);
+    const hadPaper = layerPaperOpaque(layer, x, y);
+    writeLayerAttr(layer, x, y, colors, INK | PAPER);
+    if (!hadPaper) clearLayerAttr(layer, x, y, INK);
+    writeLayerPaper(layer, x, y, true);
+    for (let dy = 0; dy < 8; dy++) for (let dx = 0; dx < 8; dx++)
+      writeLayerBit(layer, x + dx, y + dy, !layerBit(layer, x + dx, y + dy));
+  }
   return { INK, PAPER, BRIGHT, ATTR_FIELDS, offset, attrIndex, emptyLayer, extraKey,
     layerBit, layerOpaque, layerPaperOpaque, layerAttr, layerAttrMask,
     writeLayerBit, writeLayerPaper, writeLayerAttr, clearLayerAttr,
-    restoreAttrFields, restoreAttrMask, cloneLayer };
+    restoreAttrFields, restoreAttrMask, cloneLayer, cellsWithInkColor, swapCellColorRoles };
 })();
 
 window.PIXIE_GEOMETRY = (() => {
@@ -329,7 +365,7 @@ window.PIXIE_SELECTION = (() => {
 window.PIXIE_COMPOSITE = (() => {
   const MAX_W = 256, MAX_H = 192;
   const { INK, PAPER, BRIGHT, offset, attrIndex, layerBit, layerOpaque, layerAttr, layerAttrMask, extraKey,
-    writeLayerAttr, writeLayerBit, writeLayerPaper } = window.PIXIE_LAYER;
+    writeLayerAttr, writeLayerBit, writeLayerPaper, cloneLayer, cellsWithInkColor, swapCellColorRoles } = window.PIXIE_LAYER;
   const colorWithBright = (code, bright) => {
     const color = code & 7;
     return bright && color ? color + 8 : color;
@@ -476,6 +512,66 @@ window.PIXIE_COMPOSITE = (() => {
     }
     return result;
   }
+  function changedScrCells(before, after, W, H, coverage) {
+    const changed = new Set();
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (coverage && !coverage[y * W + x]) continue;
+      const cell = attrIndex(x, y);
+      if (changed.has(cell)) continue;
+      const beforeAttr = before[6144 + cell], afterAttr = after[6144 + cell];
+      const byte = offset(x, y), bit = 128 >> (x & 7);
+      const beforeColor = before[byte] & bit ? beforeAttr & INK : (beforeAttr & PAPER) >> 3;
+      const afterColor = after[byte] & bit ? afterAttr & INK : (afterAttr & PAPER) >> 3;
+      if (beforeColor !== afterColor || ((beforeAttr ^ afterAttr) & BRIGHT)) changed.add(cell);
+    }
+    return changed;
+  }
+  function makeColorPaper({ index, color, selection, previews, layers, background, W, H, colorDistance }) {
+    const source = layerForPreview(index, previews, layers);
+    const cells = cellsWithInkColor(source, color, selection);
+    if (!cells.length) return { layer: source, count: 0 };
+    const draft = cloneLayer(source);
+    for (const cell of cells) swapCellColorRoles(draft, cell);
+    if (!source.visible) return { layer: draft, count: cells.length };
+
+    const before = flatten(previews, layers, background, false, W, H, colorDistance);
+    const coverage = background < 0 ? compositePixels(previews, layers, background, W, H).coverage : null;
+    const replacements = new Map(previews);
+    function differences(layer) {
+      replacements.set(index, layer);
+      const after = flatten(replacements, layers, background, false, W, H, colorDistance);
+      return changedScrCells(before, after, W, H, coverage);
+    }
+    if (!differences(draft).size) return { layer: draft, count: cells.length };
+
+    // Cells in each group cannot overlap the same screen attribute, even on a shifted layer.
+    const groups = [[], [], [], []];
+    for (const cell of cells) {
+      const columnParity = (cell.x >> 3) & 1, rowParity = (cell.y >> 3) & 1;
+      groups[columnParity + rowParity * 2].push(cell);
+    }
+    const result = cloneLayer(source);
+    let count = 0;
+    for (const group of groups) {
+      if (!group.length) continue;
+      const trial = cloneLayer(result);
+      for (const cell of group) swapCellColorRoles(trial, cell);
+      const changed = differences(trial);
+      for (const cell of group) {
+        const left = source.x + cell.x, top = source.y + cell.y;
+        let affectsPreview = false;
+        for (let y = Math.max(0, top & ~7); y < H && y < top + 8; y += 8) {
+          for (let x = Math.max(0, left & ~7); x < W && x < left + 8; x += 8) {
+            if (changed.has(attrIndex(x, y))) affectsPreview = true;
+          }
+        }
+        if (affectsPreview) continue;
+        swapCellColorRoles(result, cell);
+        count++;
+      }
+    }
+    return count && !differences(result).size ? { layer: result, count } : { layer: source, count: 0 };
+  }
   function forEachLayerPixel(layer, visit) {
     for (let y = 0; y < MAX_H; y++) for (let x = 0; x < MAX_W; x++) {
       visit(x + layer.x, y + layer.y, x, y);
@@ -574,7 +670,7 @@ window.PIXIE_COMPOSITE = (() => {
       writeLayerPaper(merged, x0, y0, opaquePaper > transparentPaper);
     }
   }
-  return { layerForPreview, brightBelow, compositePixels, flatten, mergeOffscreenPixels };
+  return { layerForPreview, brightBelow, compositePixels, flatten, makeColorPaper, mergeOffscreenPixels };
 })();
 
 window.PIXIE_DISPLAY = (() => {
