@@ -102,7 +102,6 @@
       note(tr(attrMode ? 'Drawing 8×8 cell attributes.' : 'Drawing pixels.'));
     };
     const strokeSettingsPanel = document.querySelector('#stroke-settings');
-    const brushKindSettings = document.querySelector('#brush-kind-settings');
     const brushShapes = document.querySelector('#brush-shapes');
     const brushSize = document.querySelector('#brush-size');
     const brushSizeValue = document.querySelector('#brush-size-value');
@@ -127,7 +126,7 @@
     const sizedDrawingTools = new Set(['draw', 'line', 'rect', 'fill-rect', 'ellipse']);
     function updateBrushSettingsVisibility() {
       strokeSettingsPanel.hidden = attrMode || !sizedDrawingTools.has(tool);
-      brushKindSettings.hidden = attrMode || tool !== 'draw';
+      brushShapes.hidden = tool !== 'draw';
     }
     const undo = [], redo = [];
     const note = message => { status.textContent = message; status.title = message; };

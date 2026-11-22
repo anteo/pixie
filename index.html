@@ -133,36 +133,6 @@
   <button id="redo" class="icon-button" title="Redo (⌘⇧Z)" aria-label="Redo"><svg class="icon">
       <use href="#i-redo" />
     </svg></button>
-  <span class="group-gap" aria-hidden="true"></span>
-  <div class="palette">
-    <div class="palette-row"><span class="palette-label">INK</span>
-      <div id="ink-swatches" class="swatches" role="group" aria-label="INK color"></div>
-    </div>
-    <div class="palette-row"><span class="palette-label">PAPER</span>
-      <div id="paper-swatches" class="swatches" role="group" aria-label="PAPER color"></div>
-    </div>
-    <div class="palette-row"><span class="palette-label" data-i18n="BRIGHT">BRIGHT</span>
-      <div id="bright-swatches" class="swatches" role="group" aria-label="BRIGHT" aria-keyshortcuts="H">
-        <button type="button" class="swatch no-color" data-bright="keep"></button>
-        <button type="button" class="swatch bright-swatch" data-bright="on"><svg class="icon" aria-hidden="true">
-          <use href="#i-bright" />
-        </svg></button>
-        <button type="button" class="swatch bright-swatch" data-bright="off"><svg class="icon" aria-hidden="true">
-          <use href="#i-bright-off" />
-        </svg></button>
-      </div>
-    </div>
-  </div>
-  <span class="group-gap palette-gap" aria-hidden="true"></span>
-  <button id="swap" class="icon-button" title="Swap INK and PAPER (I)" aria-label="Swap INK and PAPER"><svg
-      class="icon">
-      <use href="#i-swap" />
-    </svg></button>
-  <button id="grid" class="icon-button" title="Grid: pixels from 8× (G)" aria-label="Grid" aria-pressed="false"><svg
-      class="icon">
-      <use href="#i-grid" />
-    </svg></button>
-  <button id="zx-preview" class="icon-button active" title="Preview ZX attributes (Z)" aria-label="Preview ZX attributes" aria-pressed="true"><svg class="icon"><use href="#i-zx-preview"/></svg></button>
 </div>
 <div class="workspace">
   <aside class="tool-rail" aria-label="Tools">
@@ -192,67 +162,117 @@
       <div class="reference-handle se" data-handle="se"></div><div class="reference-handle sw" data-handle="sw"></div>
     </div></div>
   </div><input id="text-entry" type="text" aria-label="Text on canvas" autocomplete="off">
-  <div class="zoom-presets" role="group" aria-label="Zoom presets">
+  <div class="canvas-controls" role="group" aria-label="Zoom and grid">
     <button id="zoom-1" title="Zoom 1× (Alt+1)">1×</button>
     <button id="zoom-2" title="Zoom 2× (Alt+2)">2×</button>
     <button id="zoom-fit" title="Fit screen (Alt+0)" aria-label="Fit screen"><svg class="icon"><use href="#i-fit"/></svg></button>
+    <button id="grid" class="icon-button" title="Grid: pixels from 8× (G)" aria-label="Grid" aria-pressed="false"><svg class="icon"><use href="#i-grid"/></svg></button>
   </div></div>
   <div id="panel-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="layers-panel" aria-label="Resize side panel" title="Drag to resize the side panel; double-click to reset"></div>
   <aside id="layers-panel" aria-label="Layers">
     <div id="layers-content">
-    <div class="layers-heading"><strong>Layers</strong>
-      <button id="layer-add" class="icon-button" title="Add layer (L)" aria-label="Add layer"><svg class="icon"><use href="#i-plus"/></svg></button>
-      <button id="layer-up" class="icon-button" title="Raise layer (])" aria-label="Raise layer"><svg class="icon"><use href="#i-up"/></svg></button>
-      <button id="layer-down" class="icon-button" title="Lower layer ([)" aria-label="Lower layer"><svg class="icon"><use href="#i-down"/></svg></button>
-      <button id="layer-merge" class="icon-button" title="Merge with layer below (Shift+M)" aria-label="Merge with layer below"><svg class="icon"><use href="#i-merge-down"/></svg></button>
-    </div>
-    <div id="layer-list"></div>
-    <div id="references-panel"><div class="references-heading"><strong>References</strong>
-      <button id="reference-trace" class="icon-button" title="Reference tracing (K)" aria-label="Reference tracing" disabled><svg class="icon"><use href="#i-trace"/></svg></button>
-      <button id="reference-add" class="icon-button" title="Add reference image" aria-label="Add reference image"><svg class="icon"><use href="#i-plus"/></svg></button>
-      <input id="reference-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
-    </div><div id="reference-list"></div>
-    </div>
-    <div id="background-panel"><strong>Background</strong><div id="background-swatches" role="group" aria-label="Background color"></div></div>
-    <div id="stroke-settings">
-      <div id="brush-kind-settings"><strong data-i18n="Brush">Brush</strong>
-        <div id="brush-shapes" class="brush-shapes" role="group" aria-label="Brush shape">
+    <section class="panel-section" aria-labelledby="layers-title">
+      <div class="panel-heading">
+        <strong id="layers-title" class="panel-title" data-i18n="Layers">Layers</strong>
+        <div class="panel-actions">
+          <button id="layer-add" class="icon-button" title="Add layer (L)" aria-label="Add layer"><svg class="icon"><use href="#i-plus"/></svg></button>
+          <button id="layer-up" class="icon-button" title="Raise layer (])" aria-label="Raise layer"><svg class="icon"><use href="#i-up"/></svg></button>
+          <button id="layer-down" class="icon-button" title="Lower layer ([)" aria-label="Lower layer"><svg class="icon"><use href="#i-down"/></svg></button>
+          <button id="layer-merge" class="icon-button" title="Merge with layer below (Shift+M)" aria-label="Merge with layer below"><svg class="icon"><use href="#i-merge-down"/></svg></button>
+          <button id="zx-preview" class="icon-button active" title="Preview ZX attributes (Z)" aria-label="Preview ZX attributes" aria-pressed="true"><svg class="icon"><use href="#i-zx-preview"/></svg></button>
+        </div>
+      </div>
+      <div id="layer-list" class="panel-body panel-list"></div>
+    </section>
+    <section class="panel-section" aria-labelledby="palette-title">
+      <div class="panel-heading">
+        <strong id="palette-title" class="panel-title" data-i18n="Palette">Palette</strong>
+        <div class="panel-actions">
+          <button id="swap" class="icon-button" title="Swap INK and PAPER (I)" aria-label="Swap INK and PAPER"><svg class="icon"><use href="#i-swap"/></svg></button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="palette-row"><span class="panel-subtitle" data-i18n="Background">Background</span>
+          <div id="background-swatches" class="swatches" role="group" aria-label="Background color"></div>
+        </div>
+        <div class="palette-row"><span class="panel-subtitle" data-i18n="INK">INK</span>
+          <div id="ink-swatches" class="swatches" role="group" aria-label="INK color"></div>
+        </div>
+        <div class="palette-row"><span class="panel-subtitle" data-i18n="PAPER">PAPER</span>
+          <div id="paper-swatches" class="swatches" role="group" aria-label="PAPER color"></div>
+        </div>
+        <div class="palette-row"><span class="panel-subtitle" data-i18n="BRIGHT">BRIGHT</span>
+          <div id="bright-swatches" class="swatches" role="group" aria-label="BRIGHT" aria-keyshortcuts="H">
+            <button type="button" class="swatch no-color" data-bright="keep"></button>
+            <button type="button" class="swatch bright-swatch" data-bright="on"><svg class="icon" aria-hidden="true">
+              <use href="#i-bright" />
+            </svg></button>
+            <button type="button" class="swatch bright-swatch" data-bright="off"><svg class="icon" aria-hidden="true">
+              <use href="#i-bright-off" />
+            </svg></button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="panel-section" aria-labelledby="references-title">
+      <div class="panel-heading">
+        <strong id="references-title" class="panel-title" data-i18n="References">References</strong>
+        <div class="panel-actions">
+          <button id="reference-trace" class="icon-button" title="Reference tracing (K)" aria-label="Reference tracing" disabled><svg class="icon"><use href="#i-trace"/></svg></button>
+          <button id="reference-add" class="icon-button" title="Add reference image" aria-label="Add reference image"><svg class="icon"><use href="#i-plus"/></svg></button>
+          <input id="reference-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+        </div>
+      </div>
+      <div id="reference-list" class="panel-body panel-list"></div>
+    </section>
+    <section id="stroke-settings" class="panel-section" aria-labelledby="brush-title">
+      <div class="panel-heading">
+        <strong id="brush-title" class="panel-title" data-i18n="Brush">Brush</strong>
+        <div id="brush-shapes" class="panel-actions brush-shapes" role="group" aria-label="Brush shape">
           <button type="button" class="icon-button active" data-brush="square" aria-pressed="true" title="Square brush" aria-label="Square brush"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" fill="currentColor" stroke="none"/></svg></button>
           <button type="button" class="icon-button" data-brush="circle" aria-pressed="false" title="Round brush" aria-label="Round brush"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="currentColor" stroke="none"/></svg></button>
           <button type="button" class="icon-button" data-brush="spray" aria-pressed="false" title="Spray brush" aria-label="Spray brush"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="5" r="1.5"/><circle cx="6" cy="9" r="1.7"/><circle cx="17" cy="8" r="1.4"/><circle cx="10" cy="12" r="2"/><circle cx="20" cy="14" r="1.3"/><circle cx="5" cy="17" r="1.3"/><circle cx="14" cy="18" r="1.8"/><circle cx="9" cy="20" r="1"/></svg></button>
         </div>
       </div>
-      <label id="brush-size-settings" class="trace-control"><span><strong data-i18n="Brush size">Brush size</strong><output id="brush-size-value" for="brush-size">1 px</output></span>
-        <input id="brush-size" type="range" min="1" max="64" step="1" value="1" aria-label="Brush size">
-      </label>
-    </div>
-    <div id="text-settings" hidden><strong class="text-title" data-i18n="Font">Font</strong>
-      <label class="trace-control"><span class="visually-hidden" data-i18n="Font">Font</span><input id="text-font" type="text" list="text-font-list" value="ZX ROM" autocomplete="off" spellcheck="false"></label>
-      <datalist id="text-font-list">
-        <option value="ZX ROM" data-i18n="ZX ROM">ZX ROM</option>
-        <option value="sans-serif" data-i18n="Sans-serif">Sans-serif</option>
-        <option value="serif" data-i18n="Serif">Serif</option>
-        <option value="monospace" data-i18n="Monospace">Monospace</option>
-      </datalist>
-      <button id="text-local-fonts" type="button" data-i18n="List installed fonts">List installed fonts</button>
-      <label id="text-size-row" class="trace-control" hidden><span><span data-i18n="Size (px)">Size (px)</span><output id="text-size-value" for="text-size">16</output></span><input id="text-size" type="range" min="4" max="96" step="1" value="16"></label>
-      <label id="text-bold-row" class="trace-toggle" hidden><input id="text-bold" type="checkbox"> <span data-i18n="Bold">Bold</span></label>
-      <label id="text-italic-row" class="trace-toggle" hidden><input id="text-italic" type="checkbox"> <span data-i18n="Italic">Italic</span></label>
-    </div>
-    <div id="trace-settings" hidden><strong class="trace-title" data-i18n="Tracing">Tracing</strong>
+      <div class="panel-body">
+        <label id="brush-size-settings" class="trace-control"><span><span class="panel-subtitle" data-i18n="Brush size">Brush size</span><output id="brush-size-value" for="brush-size">1 px</output></span>
+          <input id="brush-size" type="range" min="1" max="64" step="1" value="1" aria-label="Brush size">
+        </label>
+      </div>
+    </section>
+    <section id="text-settings" class="panel-section" aria-labelledby="text-title" hidden>
+      <div class="panel-heading"><strong id="text-title" class="panel-title" data-i18n="Font">Font</strong></div>
+      <div class="panel-body">
+        <label class="trace-control"><span class="visually-hidden" data-i18n="Font">Font</span><input id="text-font" type="text" list="text-font-list" value="ZX ROM" autocomplete="off" spellcheck="false"></label>
+        <datalist id="text-font-list">
+          <option value="ZX ROM" data-i18n="ZX ROM">ZX ROM</option>
+          <option value="sans-serif" data-i18n="Sans-serif">Sans-serif</option>
+          <option value="serif" data-i18n="Serif">Serif</option>
+          <option value="monospace" data-i18n="Monospace">Monospace</option>
+        </datalist>
+        <button id="text-local-fonts" type="button" data-i18n="List installed fonts">List installed fonts</button>
+        <label id="text-size-row" class="trace-control" hidden><span><span class="panel-subtitle" data-i18n="Size (px)">Size (px)</span><output id="text-size-value" for="text-size">16</output></span><input id="text-size" type="range" min="4" max="96" step="1" value="16"></label>
+        <label id="text-bold-row" class="trace-toggle" hidden><input id="text-bold" type="checkbox"> <span data-i18n="Bold">Bold</span></label>
+        <label id="text-italic-row" class="trace-toggle" hidden><input id="text-italic" type="checkbox"> <span data-i18n="Italic">Italic</span></label>
+      </div>
+    </section>
+    <section id="trace-settings" class="panel-section" aria-labelledby="trace-title" hidden>
+      <div class="panel-heading"><strong id="trace-title" class="panel-title" data-i18n="Tracing">Tracing</strong></div>
+      <div class="panel-body">
         <div class="trace-actions"><button id="trace-apply" type="button" data-i18n="Apply">Apply</button><button id="trace-cancel" type="button" data-i18n="Cancel">Cancel</button></div>
-        <label class="trace-control"><span><span data-i18n="Brightness">Brightness</span><output>0</output></span><input data-trace="brightness" type="range" min="-100" max="100" value="0"></label>
-        <label class="trace-control"><span><span data-i18n="Contrast">Contrast</span><output>0</output></span><input data-trace="contrast" type="range" min="-100" max="100" value="0"></label>
-        <label class="trace-control"><span><span data-i18n="Saturation">Saturation</span><output>100%</output></span><input data-trace="saturation" type="range" min="0" max="200" value="100"></label>
-        <label class="trace-control"><span><span data-i18n="Levels">Levels</span><output>8</output></span><input data-trace="levels" type="range" min="2" max="16" value="8"></label>
-        <label class="trace-control"><span><span data-i18n="Noise">Noise</span><output>0%</output></span><input data-trace="noise" type="range" min="0" max="100" value="0"></label>
-        <label class="trace-control"><span data-i18n="Dithering">Dithering</span><select data-trace="ditherMode"><option value="fs" data-i18n="Floyd–Steinberg (linear RGB)">Floyd–Steinberg (linear RGB)</option><option value="sierra">Sierra</option><option value="atkinson">Atkinson</option><option value="ordered4">Bayer 4×4</option><option value="ordered8">Bayer 8×8</option><option value="checker" data-i18n="Checker dither">Checker dither</option><option value="none" data-i18n="None">None</option></select></label>
-        <label class="trace-control"><span><span data-i18n="Dither strength">Dither strength</span><output>100%</output></span><input data-trace="ditherStrength" type="range" min="0" max="100" value="100"></label>
-        <label class="trace-control"><span><span data-i18n="Checker strength">Checker strength</span><output>35%</output></span><input data-trace="checkerStrength" type="range" min="0" max="100" value="35"></label>
-        <label class="trace-control"><span><span data-i18n="Dither density">Dither density</span><output>100%</output></span><input data-trace="ditherDensity" type="range" min="0" max="100" value="100"></label>
+        <label class="trace-control"><span><span class="panel-subtitle" data-i18n="Brightness">Brightness</span><output>0</output></span><input data-trace="brightness" type="range" min="-100" max="100" value="0"></label>
+        <label class="trace-control"><span><span class="panel-subtitle" data-i18n="Contrast">Contrast</span><output>0</output></span><input data-trace="contrast" type="range" min="-100" max="100" value="0"></label>
+        <label class="trace-control"><span><span class="panel-subtitle" data-i18n="Saturation">Saturation</span><output>100%</output></span><input data-trace="saturation" type="range" min="0" max="200" value="100"></label>
+        <label class="trace-control"><span><span class="panel-subtitle" data-i18n="Levels">Levels</span><output>8</output></span><input data-trace="levels" type="range" min="2" max="16" value="8"></label>
+        <label class="trace-control"><span><span class="panel-subtitle" data-i18n="Noise">Noise</span><output>0%</output></span><input data-trace="noise" type="range" min="0" max="100" value="0"></label>
+        <label class="trace-control"><span class="panel-subtitle" data-i18n="Dithering">Dithering</span><select data-trace="ditherMode"><option value="fs" data-i18n="Floyd–Steinberg (linear RGB)">Floyd–Steinberg (linear RGB)</option><option value="sierra">Sierra</option><option value="atkinson">Atkinson</option><option value="ordered4">Bayer 4×4</option><option value="ordered8">Bayer 8×8</option><option value="checker" data-i18n="Checker dither">Checker dither</option><option value="none" data-i18n="None">None</option></select></label>
+        <label class="trace-control"><span><span class="panel-subtitle" data-i18n="Dither strength">Dither strength</span><output>100%</output></span><input data-trace="ditherStrength" type="range" min="0" max="100" value="100"></label>
+        <label class="trace-control"><span><span class="panel-subtitle" data-i18n="Checker strength">Checker strength</span><output>35%</output></span><input data-trace="checkerStrength" type="range" min="0" max="100" value="35"></label>
+        <label class="trace-control"><span><span class="panel-subtitle" data-i18n="Dither density">Dither density</span><output>100%</output></span><input data-trace="ditherDensity" type="range" min="0" max="100" value="100"></label>
         <label class="trace-toggle"><input data-trace="optimizeClashing" type="checkbox"> <span data-i18n="Optimize clashing">Optimize clashing</span></label>
-        <label class="trace-control"><span><span data-i18n="Clash strength">Clash strength</span><output>45%</output></span><input data-trace="clashStrength" type="range" min="0" max="100" value="45"></label>
-    </div>
+        <label class="trace-control"><span><span class="panel-subtitle" data-i18n="Clash strength">Clash strength</span><output>45%</output></span><input data-trace="clashStrength" type="range" min="0" max="100" value="45"></label>
+      </div>
+    </section>
     </div>
     <div class="navigator-panel" hidden>
       <div id="navigator" hidden tabindex="0" aria-label="Canvas navigator" title="Click or drag to pan the canvas">
