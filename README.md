@@ -52,6 +52,8 @@ Click a preview to open it at full size.
 
 In browsers with the File System Access API, the first project save opens a file picker; later saves write to that same `.pixie` file. Opening a project through the editor also keeps its file handle for saving. Other browsers use a download instead and cannot overwrite an existing local file directly.
 
+Refreshing the page or reopening Pixie in a new tab restores the latest workspace from browser storage, including unsaved artwork, references, undo history, tools, text in progress, and the canvas position. Saving a `.pixie` file is still the way to keep a portable copy.
+
 The ZX Spectrum can store only one INK/PAPER color pair and one BRIGHT setting per 8×8 cell. Colors from overlapping or shifted layers may therefore be approximated when ZX preview is enabled or when exporting SCR. Merging layers also encodes the result to ZX attributes.
 
 ## Quick start

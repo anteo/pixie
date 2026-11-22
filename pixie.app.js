@@ -13,6 +13,7 @@
     let traceSettings = { ...window.PIXIE_TRACE.defaults }, tracePreview = null, traceDrag = null;
     let projectFileName = 'screen.pixie', exportFileName = 'screen.scr', projectHandle = null;
     let savedProjectText = null;
+    let sessionStore = null, sessionRestoring = false, sessionTimer = null, sessionSaveError = false;
     let projectDocumentId = 0, nextProjectDocumentId = 1;
     const screen = document.querySelector('#screen');
     let navigatorUi = null;
@@ -274,6 +275,7 @@
         .filter(layer => layer.visible && layer.solo);
       if (soloLayers.length) {
         renderSolo(soloLayers, outline, previews, referenceCoverage);
+        scheduleSessionSave();
         return;
       }
       cursorInfo.title = tr('INK and PAPER after SCR encoding');
@@ -287,6 +289,7 @@
         displayedCoverage, zxPreview, paletteRgb);
       ctx.putImageData(image, 0, 0); drawOverlay(outline); paintCursor();
       navigatorUi?.drawNavigator();
+      scheduleSessionSave();
     }
     const topSoloPixel = window.PIXIE_DISPLAY.topSoloPixel;
     function renderSolo(soloLayers, outline, previews, referenceCoverage) {
@@ -701,6 +704,7 @@
       updateBackgroundSwatches(); renderLayerList(); renderReferenceList(); render(); fitZoom();
       savedProjectText = projectText();
       note(tr('New blank document.'));
+      scheduleSessionSave();
     }
     function newDocument() {
       const dialog = document.querySelector('#new-dialog');
@@ -1624,6 +1628,135 @@
         layers: layers.map((layer, index) => layerForPreview(index, previews)), references,
       });
     }
+    function sessionState() {
+      const referenceUrls = [], referenceIds = new Map();
+      function packReference(reference) {
+        const { image, dataUrl, ...properties } = reference;
+        if (!referenceIds.has(dataUrl)) {
+          referenceIds.set(dataUrl, referenceUrls.length);
+          referenceUrls.push(dataUrl);
+        }
+        return { ...properties, dataIndex: referenceIds.get(dataUrl) };
+      }
+      const packSnapshot = saved => ({ ...saved, projectHandle: null,
+        references: saved.references.map(packReference) });
+      const textSession = textUI.session;
+      return { version: 1, referenceUrls, current: packSnapshot(snapshot()),
+        undo: undo.map(packSnapshot), redo: redo.map(packSnapshot),
+        handle: projectHandle, dirty: hasUnsavedChanges(),
+        nextProjectDocumentId, traceSettings: { ...traceSettings }, zxPreview,
+        trace: tracePreview && pendingMove && tracePreview.area ? {
+          referenceIndex: references.indexOf(tracePreview.reference),
+          area: { ...tracePreview.area }, target: { ...pendingMove.target },
+          previousSelection: tracePreview.previousSelection,
+          history: tracePreview.history, future: tracePreview.future,
+        } : null,
+        text: textSession ? { x: textSession.x, y: textSession.y,
+          layerIndex: layers.indexOf(textSession.layer), value: textEntry.value,
+          selectionStart: textEntry.selectionStart, selectionEnd: textEntry.selectionEnd,
+          selectionDirection: textEntry.selectionDirection } : null,
+        clipboard, tool, attrMode, ink, paper, inkTransparent, paperTransparent,
+        brightEnabled, gridEnabled, strokeWidth, brushShape,
+        font: textFont.value || textFont.dataset.previousFont || 'ZX ROM',
+        fontSize: Number(textSize.value), fontBold: textBold.checked, fontItalic: textItalic.checked,
+        zoom, scrollLeft: viewport.scrollLeft, scrollTop: viewport.scrollTop };
+    }
+    function persistSession() {
+      if (!sessionStore || sessionRestoring) return;
+      clearTimeout(sessionTimer); sessionTimer = null;
+      const state = sessionState();
+      sessionStore.save(state).catch(async error => {
+        if (state.handle) {
+          state.handle = null;
+          try { await sessionStore.save(state); return; } catch (retryError) { error = retryError; }
+        }
+        if (!sessionSaveError) {
+          sessionSaveError = true;
+          note(tr('Automatic recovery is unavailable: {message}', { message: error.message }));
+        }
+      });
+    }
+    function scheduleSessionSave() {
+      if (!sessionStore || sessionRestoring) return;
+      clearTimeout(sessionTimer);
+      sessionTimer = setTimeout(persistSession, 250);
+    }
+    async function restoreSession(saved) {
+      if (!saved || saved.version !== 1) return;
+      const images = await Promise.all(saved.referenceUrls.map(decodeReference));
+      function unpackSnapshot(record) {
+        return { ...record, references: record.references.map(reference => {
+          const { dataIndex, ...properties } = reference;
+          return { ...properties, dataUrl: saved.referenceUrls[dataIndex], image: images[dataIndex] };
+        }) };
+      }
+      const current = unpackSnapshot(saved.current);
+      stopLineSession(); stopRectangleSession(); cancelText();
+      layers = current.layers; activeLayer = current.activeLayer;
+      references = current.references; selectedReference = current.selectedReference;
+      selection = current.selection; pendingMove = copyMove(current.pendingMove);
+      backgroundCode = current.backgroundCode;
+      projectFileName = current.projectFileName; exportFileName = current.exportFileName;
+      projectHandle = saved.handle || null; projectDocumentId = current.projectDocumentId;
+      nextProjectDocumentId = saved.nextProjectDocumentId;
+      undo.splice(0, undo.length, ...saved.undo.map(unpackSnapshot));
+      redo.splice(0, redo.length, ...saved.redo.map(unpackSnapshot));
+      for (const record of [...undo, ...redo])
+        if (record.projectDocumentId === projectDocumentId) record.projectHandle = projectHandle;
+      traceSettings = window.PIXIE_TRACE.normalize(saved.traceSettings); syncTraceControls();
+      zxPreview = saved.zxPreview;
+      zxPreviewControl.classList.toggle('active', zxPreview);
+      zxPreviewControl.setAttribute('aria-pressed', String(zxPreview));
+      ink = saved.ink; paper = saved.paper;
+      inkTransparent = saved.inkTransparent; paperTransparent = saved.paperTransparent;
+      brightEnabled = saved.brightEnabled; gridEnabled = saved.gridEnabled;
+      brightControl.classList.toggle('active', brightEnabled);
+      brightControl.setAttribute('aria-pressed', String(brightEnabled));
+      gridControl.classList.toggle('active', gridEnabled);
+      gridControl.setAttribute('aria-pressed', String(gridEnabled));
+      attrMode = saved.attrMode;
+      attrModeButton.classList.toggle('active', attrMode);
+      attrModeButton.setAttribute('aria-pressed', String(attrMode));
+      setStrokeWidth(saved.strokeWidth);
+      brushShape = saved.brushShape;
+      for (const option of brushShapes.children) {
+        const selected = option.dataset.brush === brushShape;
+        option.classList.toggle('active', selected);
+        option.setAttribute('aria-pressed', String(selected));
+      }
+      textFont.value = saved.font; textSize.value = String(saved.fontSize);
+      textBold.checked = saved.fontBold; textItalic.checked = saved.fontItalic;
+      document.querySelector('#text-size-value').textContent = textSize.value;
+      textFont.dispatchEvent(new Event('input'));
+      zoom = saved.zoom;
+      setDocumentSize(current.width, current.height);
+      updateBackgroundSwatches(); updateSwatches(); updateGrid();
+      setTool(saved.tool);
+      renderLayerList(); renderReferenceList(); renderReferences(); render();
+      if (saved.trace && references[saved.trace.referenceIndex]) {
+        setTool('select');
+        const reference = references[saved.trace.referenceIndex];
+        tracePreview = { reference, source: sampleReference(reference), area: null,
+          previousSelection: saved.trace.previousSelection,
+          move: null, history: saved.trace.history, future: saved.trace.future };
+        traceSettingsPanel.hidden = false;
+        changeTraceArea(saved.trace.area, saved.trace.target);
+        renderReferences(); renderReferenceList();
+      }
+      if (saved.text && layers[saved.text.layerIndex]) {
+        setTool('text');
+        textUI.startText({ x: saved.text.x, y: saved.text.y, layer: layers[saved.text.layerIndex] });
+        textEntry.value = saved.text.value;
+        textEntry.setSelectionRange(saved.text.selectionStart, saved.text.selectionEnd,
+          saved.text.selectionDirection);
+        previewText();
+      }
+      clipboard = saved.clipboard;
+      viewport.scrollLeft = saved.scrollLeft;
+      viewport.scrollTop = saved.scrollTop;
+      savedProjectText = saved.dirty ? null : projectText();
+      note(tr('Last workspace restored.'));
+    }
     function hasUnsavedChanges() {
       return !!(textUI.session && textEntry.value) || projectText() !== savedProjectText;
     }
@@ -1736,6 +1869,7 @@
         renderLayerList(); renderReferenceList(); renderReferences(); render();
         savedProjectText = projectText();
         note(tr('Opened project {name}', { name: file.name }));
+        scheduleSessionSave();
       } catch (error) { note(tr('Could not open project: {message}', { message: error.message })); }
     }
     document.querySelector('#open-project').onclick = async () => {
@@ -1780,6 +1914,7 @@
           setProjectFile(handle, handle.name);
           savedProjectText = content;
           note(tr('Saved project {name}', { name: handle.name }));
+          scheduleSessionSave();
           return true;
         } catch (error) {
           if (error.name !== 'AbortError') note(tr('Could not save project: {message}', { message: error.message }));
@@ -1794,6 +1929,7 @@
       download(name, content, 'application/toml;charset=utf-8');
       savedProjectText = content;
       note(tr('Downloaded a copy: {name}', { name }));
+      scheduleSessionSave();
       return true;
     }
     document.querySelector('#save-project').onclick = saveProject;
@@ -1945,4 +2081,22 @@
     });
     drawTransparency(); fitZoom(); updateGrid(); renderLayerList(); render();
     savedProjectText = projectText();
+    try { sessionStore = window.PIXIE_SESSION.create(); } catch { sessionStore = null; }
+    if (sessionStore) {
+      sessionRestoring = true;
+      sessionStore.load().then(restoreSession).catch(error => {
+        sessionStore = null;
+        note(tr('Could not restore session: {message}', { message: error.message }));
+      }).finally(() => {
+        sessionRestoring = false;
+        scheduleSessionSave();
+      });
+      for (const eventName of ['click', 'input', 'change', 'keyup', 'pointerup', 'wheel'])
+        document.addEventListener(eventName, scheduleSessionSave);
+      viewport.addEventListener('scroll', scheduleSessionSave);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') persistSession();
+      });
+      window.addEventListener('pagehide', persistSession);
+    } else note(tr('Automatic recovery is unavailable here.'));
   })();
