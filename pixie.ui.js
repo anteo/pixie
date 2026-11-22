@@ -296,6 +296,9 @@ window.PIXIE_PANEL_ROWS = (() => {
     removeButton.title = tr('Delete reference'); removeButton.setAttribute('aria-label', removeButton.title);
     removeButton.innerHTML = '<svg class="icon"><use href="#i-trash"/></svg>';
     removeButton.onclick = event => { event.stopPropagation(); remove(); };
+    row.append(eye, thumb, name, removeButton);
+    if (!reference.visible) return row;
+
     const opacity = document.createElement('label');
     opacity.className = 'reference-opacity';
     const slider = document.createElement('input');
@@ -315,7 +318,7 @@ window.PIXIE_PANEL_ROWS = (() => {
     slider.onblur = () => { editing = false; };
     slider.onclick = event => event.stopPropagation();
     opacity.append(slider, output);
-    row.append(eye, thumb, name, removeButton, opacity);
+    row.append(opacity);
     return row;
   }
   return { layer, reference };
