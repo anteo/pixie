@@ -73,6 +73,7 @@ Painting sets each selected attribute in the 8×8 cell independently. An explici
 | `Arrow keys`, `Shift+arrow keys` | Move a selection by 1 pixel or to the next 8×8 cell boundary; move the layer when the Move Layer tool is active; otherwise scroll the canvas (Shift scrolls faster) |
 | `Shift+drag` with Move Layer | Snap the layer offset to 8×8 cell boundaries |
 | `Enter` | Apply a floating selection and dismiss its outline |
+| `Delete`, `Backspace` | Clear the selection. In attribute mode, clear PAPER and BRIGHT if enabled in the palette. Copy captures the enabled fields, cut also clears PAPER and BRIGHT, and paste applies the copied fields. |
 | `Alt+1`…`Alt+9`, `Alt+0` | Set zoom; fit the canvas |
 | `Alt+Shift+1`…`Alt+Shift+8` | Set a 1–8 pixel brush size; larger sizes use the slider |
 | `L`, `Shift+L`, `Shift+M` | Add layer, delete layer, merge with layer below |

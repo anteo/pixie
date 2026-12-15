@@ -86,7 +86,7 @@
       if (kind === 'ink') { inkUnchanged = index === 8; if (index < 8) ink = index; }
       else { paperUnchanged = index === 8; if (index < 8) paper = index; }
       updateSwatches();
-      if (selection && !tracePreview && index < 8)
+      if (selection && !attrMode && !tracePreview && !pendingMove?.data.attrFields && index < 8)
         recolorSelection(kind, index);
       previewText();
       refreshPolyline(); refreshRectangle();
@@ -94,6 +94,7 @@
     let tool = 'draw', attrMode = false, zoom = 6, selection = null, drag = null, clipboard = null;
     let lineSession = null, rectangleSession = null, shapePress = null, textDrag = null;
     let pendingMove = null;
+    const attributeSelectionTip = 'Select cells. Delete clears PAPER and BRIGHT if enabled in the palette.';
     const attrModeButton = document.querySelector('#attr-mode');
     attrModeButton.onclick = () => {
       attrMode = !attrMode;
@@ -101,7 +102,7 @@
       attrModeButton.setAttribute('aria-pressed', String(attrMode));
       updateBrushSettingsVisibility();
       refreshPolyline(); refreshRectangle();
-      note(tr(attrMode ? 'Drawing 8×8 cell attributes.' : 'Drawing pixels.'));
+      note(tr(attrMode ? (tool === 'select' ? attributeSelectionTip : 'Drawing 8×8 cell attributes.') : 'Drawing pixels.'));
     };
     const strokeSettingsPanel = document.querySelector('#stroke-settings');
     const brushShapes = document.querySelector('#brush-shapes');
@@ -865,7 +866,7 @@
         'fill-rect': 'Filled rectangle: click twice or drag.',
         ellipse: 'Ellipse: click twice or drag; Shift makes a circle.',
         fill: 'Fill a connected area.',
-        select: 'Select, move, or resize; Shift snaps to 8×8 cells.',
+        select: attrMode ? attributeSelectionTip : 'Select, move, or resize; Shift snaps to 8×8 cells.',
         'move-layer': 'Drag to move; Shift snaps to 8×8 cells.',
         text: 'Click to type; Shift snaps, drag the line to move; Enter applies text.',
       };
@@ -883,7 +884,7 @@
       active().y = snap ? Math.round(y / 8) * 8 : y;
       updateActiveLayerCoords();
     }
-    const { rectangle, cellPoint, connectedArea, walkLine, ellipseOutline, contains, sameSelection,
+    const { rectangle, cellPoint, alignCellSelection, walkLine, contains, sameSelection,
       scaleSelection, nudgeCoordinate } = window.PIXIE_GEOMETRY;
     function selectionRectangle(a, b, snap) {
       return window.PIXIE_GEOMETRY.selectionRectangle(a, b, snap, W, H);
@@ -891,8 +892,27 @@
     function resizedSelection(bounds, handle, dx, dy, snap) {
       return window.PIXIE_GEOMETRY.resizedSelection(bounds, handle, dx, dy, snap, W, H);
     }
+    function selectionDragBounds(end, snap) {
+      return drag.attrMode ? alignCellSelection(rectangle(drag.start, end), active())
+        : selectionRectangle(drag.start, end, snap);
+    }
+    const canvasCellBounds = layer => alignCellSelection({ x: 0, y: 0, w: W, h: H }, layer);
+    function attributeTarget(target, layer) {
+      const bounds = canvasCellBounds(layer);
+      const x = Math.round((target.x - bounds.x) / 8) * 8;
+      const y = Math.round((target.y - bounds.y) / 8) * 8;
+      return { ...target, x: bounds.x + clamp(x, bounds.w - 8), y: bounds.y + clamp(y, bounds.h - 8) };
+    }
+    function resizeAttributeSelection(bounds, handle, dx, dy, layer) {
+      const canvas = canvasCellBounds(layer);
+      const local = { ...bounds, x: bounds.x - canvas.x, y: bounds.y - canvas.y };
+      const target = window.PIXIE_GEOMETRY.resizedSelection(local, handle, dx, dy, true, canvas.w, canvas.h);
+      return { ...target, x: canvas.x + target.x, y: canvas.y + target.y };
+    }
+    const { captureAttributes, clearAttributes } = window.PIXIE_SELECTION;
     const capture = selection => window.PIXIE_SELECTION.capture(selection, active(), activeAttr());
-    const clear = selection => window.PIXIE_SELECTION.clear(selection, active());
+    const clear = (selection, fields, replacement) => fields ? clearAttributes(selection, active(), fields, replacement)
+      : window.PIXIE_SELECTION.clear(selection, active());
     const stamp = (data, x, y) => window.PIXIE_SELECTION.stamp(data, x, y, active());
     function withLayer(index, layer, action) {
       const originalIndex = activeLayer, originalLayer = editingLayer;
@@ -900,7 +920,14 @@
       try { action(); }
       finally { activeLayer = originalIndex; editingLayer = originalLayer; }
     }
-    function movePreviewLayers(source, data, target, sourceLayer, targetLayer) {
+    function applySelectionMove({ source, data, target, sourceLayer, targetLayer }, edit) {
+      if (source) {
+        const replacement = sourceLayer === targetLayer ? target : null;
+        edit(sourceLayer, () => clear(source, data.attrFields, replacement));
+      }
+      edit(targetLayer, () => stamp(data, target.x, target.y));
+    }
+    function movePreviewLayers(move) {
       const previews = new Map();
       const edit = (index, action) => {
         if (index == null || index < 0) return;
@@ -912,21 +939,16 @@
         }
         withLayer(index, layer, action);
       };
-      if (source) edit(sourceLayer, () => clear(source));
-      edit(targetLayer, () => stamp(data, target.x, target.y));
+      applySelectionMove(move, edit);
       return previews;
     }
     function pendingPreviewLayers() {
-      return movePreviewLayers(pendingMove.source, pendingMove.data, pendingMove.target,
-        pendingMove.sourceLayer, pendingMove.targetLayer);
+      return movePreviewLayers(pendingMove);
     }
     function finishPendingMove() {
       if (!pendingMove) return;
       if (tracePreview?.move === pendingMove) { cancelTrace(false); return; }
-      if (pendingMove.source) withLayer(pendingMove.sourceLayer, layers[pendingMove.sourceLayer],
-        () => clear(pendingMove.source));
-      withLayer(pendingMove.targetLayer, layers[pendingMove.targetLayer],
-        () => stamp(pendingMove.data, pendingMove.target.x, pendingMove.target.y));
+      applySelectionMove(pendingMove, (index, action) => withLayer(index, layers[index], action));
       pendingMove = null;
       tracePreview = null;
       updateReferenceFrame();
@@ -972,15 +994,36 @@
       tracePreview = null;
       updateReferenceFrame();
     }
-    function moveTarget(p) {
-      return { x: clamp(drag.source.x + p.x - drag.start.x, W - 1),
-        y: clamp(drag.source.y + p.y - drag.start.y, H - 1),
-        w: drag.source.w, h: drag.source.h };
+    function eraseSelectedAttributes(fields) {
+      const layer = layers[pendingMove?.targetLayer ?? activeLayer];
+      remember();
+      finishPendingMove();
+      clearAttributes(selection, layer, fields);
     }
-    function nudgeSelection(dx, dy) {
+    function captureForMove(bounds) {
+      if (!attrMode) return capture(bounds);
+      const fields = selectedAttrFields();
+      if (fields) return captureAttributes(bounds, active(), fields);
+      note(tr('Enable attributes in the palette first.'));
+      return null;
+    }
+    function dataBounds({ x, y, w, h }) {
+      return { x, y, w, h };
+    }
+    function moveTarget(p) {
+      const target = { ...drag.source, x: drag.source.x + p.x - drag.start.x,
+        y: drag.source.y + p.y - drag.start.y };
+      return drag.data.attrFields ? attributeTarget(target, layers[pendingMove?.targetLayer ?? activeLayer])
+        : { ...target, x: clamp(target.x, W - 1), y: clamp(target.y, H - 1) };
+    }
+    function nudgeSelection(dx, dy, snap) {
       if (!selection) return;
-      const target = { ...selection,
-        x: clamp(selection.x + dx, W - 1), y: clamp(selection.y + dy, H - 1) };
+      const data = pendingMove?.data || captureForMove(selection);
+      if (!data) return;
+      const bounds = data.attrFields && !pendingMove ? dataBounds(data) : selection;
+      const target = data.attrFields ? attributeTarget({ ...bounds, x: bounds.x + dx * 8, y: bounds.y + dy * 8 },
+        layers[pendingMove?.targetLayer ?? activeLayer]) : { ...bounds,
+        x: clamp(nudgeCoordinate(bounds.x, dx, snap), W - 1), y: clamp(nudgeCoordinate(bounds.y, dy, snap), H - 1) };
       if (sameSelection(selection, target)) return;
       if (tracePreview) {
         if (traceDrag) return;
@@ -989,11 +1032,9 @@
         selection = target;
         recordTraceChange(before);
       } else {
-        const source = pendingMove ? null : { ...selection };
-        const data = pendingMove ? null : capture(selection);
         remember();
         if (pendingMove) pendingMove.target = target;
-        else pendingMove = { source, data, target, sourceLayer: activeLayer, targetLayer: activeLayer };
+        else pendingMove = { source: { ...bounds }, data, target, sourceLayer: activeLayer, targetLayer: activeLayer };
         selection = target;
       }
       render(); updateCanvasCursor();
@@ -1001,19 +1042,23 @@
     function previewMove(target) {
       const move = pendingMove || { source: drag.source, data: drag.data,
         sourceLayer: activeLayer, targetLayer: activeLayer };
-      const previews = movePreviewLayers(move.source, move.data, target, move.sourceLayer, move.targetLayer);
+      const previews = movePreviewLayers({ ...move, target });
       render(flatten(previews), target, previews);
     }
     function previewSelectionResize(p, snap, clientX, clientY) {
-      const target = resizedSelection(drag.source, drag.handle, p.x - drag.start.x, p.y - drag.start.y, snap);
+      const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+      const target = drag.originalData.attrFields
+        ? resizeAttributeSelection(drag.source, drag.handle, dx, dy, layers[drag.targetLayer])
+        : resizedSelection(drag.source, drag.handle, dx, dy, snap);
       drag.raw = p;
       drag.pointer = { x: clientX, y: clientY };
       drag.target = target;
       drag.data = scaleSelection(drag.originalData, target.w, target.h);
-      const previews = movePreviewLayers(drag.sourceToClear, drag.data, target,
-        drag.sourceLayer, drag.targetLayer);
+      const previews = movePreviewLayers({ source: drag.sourceToClear, data: drag.data, target,
+        sourceLayer: drag.sourceLayer, targetLayer: drag.targetLayer });
       render(flatten(previews), target, previews);
-      showShapeMeasure(`${target.w}×${target.h} px`, clientX, clientY);
+      showShapeMeasure(drag.data.attrFields ? `${target.w / 8}×${target.h / 8} ${tr('cells')}`
+        : `${target.w}×${target.h} px`, clientX, clientY);
     }
     function refreshSelectionResize() {
       if (drag?.action === 'resize' && drag.raw && drag.pointer)
@@ -1191,9 +1236,10 @@
     function previewSelection(end, snap, clientX, clientY) {
       drag.raw = end;
       drag.pointer = { x: clientX, y: clientY };
-      const size = selectionRectangle(drag.start, end, snap);
+      const size = selectionDragBounds(end, snap);
       drawOverlay(size);
-      showShapeMeasure(`${size.w}×${size.h} px`, clientX, clientY);
+      showShapeMeasure(drag.attrMode ? `${size.w / 8}×${size.h / 8} ${tr('cells')}`
+        : `${size.w}×${size.h} px`, clientX, clientY);
     }
     function drawText(p, value) {
       const data = textUI.textPixels(value);
@@ -1394,9 +1440,12 @@
       }
       if (drawingTools.has(tool) && !finalizedPending) remember(previousSelection);
       if (tool === 'move-layer' && !finalizedPending) remember(previousSelection);
+      const movingSelection = tool === 'select' && (resizeHandle || contains(selection, p));
+      const sourceData = movingSelection ? pendingMove?.data || captureForMove(selection) : null;
+      if (movingSelection && !sourceData) return;
       drag = { start: p, last: p, action: resizeHandle ? 'resize'
         : tool === 'select' && contains(selection, p) ? 'move' : tool,
-        attrMode: attrMode && drawingTools.has(tool), previousSelection, finalizedPending,
+        attrMode: attrMode && (drawingTools.has(tool) || tool === 'select'), previousSelection, finalizedPending,
         pointerId: event.pointerId };
       if (tool === 'draw') {
         if (drag.attrMode) {
@@ -1406,16 +1455,16 @@
         } else drag.on = !forceErase && !bit(p.x, p.y);
       }
       if (tool === 'move-layer') drag.origin = { x: active().x, y: active().y };
+      if (movingSelection)
+        drag.source = sourceData.attrFields && !pendingMove ? dataBounds(sourceData) : { ...selection };
       if (drag.action === 'move') {
-        drag.source = { ...selection };
-        drag.data = pendingMove ? pendingMove.data : capture(drag.source);
+        drag.data = sourceData;
       }
       if (drag.action === 'resize') {
-        drag.source = { ...selection };
         drag.sourceToClear = pendingMove ? pendingMove.source : drag.source;
         drag.sourceLayer = pendingMove ? pendingMove.sourceLayer : activeLayer;
         drag.targetLayer = pendingMove ? pendingMove.targetLayer : activeLayer;
-        drag.originalData = pendingMove ? pendingMove.scaleSource || pendingMove.data : capture(drag.source);
+        drag.originalData = pendingMove?.scaleSource || sourceData;
         drag.cut = !!pendingMove?.cut;
         drag.handle = resizeHandle;
       }
@@ -1512,8 +1561,8 @@
       if (drag.action === 'select') {
         const raw = point(event), p = { x: clamp(raw.x, W - 1), y: clamp(raw.y, H - 1) };
         const snap = event.shiftKey || shiftHeld;
-        const nextSelection = !snap && drag.start.x === p.x && drag.start.y === p.y
-          ? null : selectionRectangle(drag.start, p, snap);
+        const nextSelection = !drag.attrMode && !snap && drag.start.x === p.x && drag.start.y === p.y
+          ? null : selectionDragBounds(p, snap);
         if (!drag.finalizedPending && !sameSelection(drag.previousSelection, nextSelection)) remember(drag.previousSelection);
         selection = nextSelection;
       }
@@ -1605,13 +1654,25 @@
         if (traceDrag?.nextArea) changeTraceArea(traceDrag.nextArea, traceDrag.nextTarget);
         else updateFloatingTrace();
       }
+      if (!tracePreview && (attrMode || pendingMove?.data.attrFields)) {
+        const fields = attrMode ? selectedAttrFields() : pendingMove.data.attrFields;
+        if (!fields) {
+          note(tr('Enable attributes in the palette first.'));
+          return null;
+        }
+        const index = pendingMove?.targetLayer ?? activeLayer;
+        const layer = layerForPreview(index, pendingMove ? pendingPreviewLayers() : null);
+        return captureAttributes(selection, layer, fields);
+      }
       if (!pendingMove) return capture(selection);
       const data = pendingMove.data;
       return { ...copyPixels(data), x: selection.x, y: selection.y };
     }
     document.querySelector('#copy').onclick = () => {
       if (!selection) return;
-      clipboard = captureSelection();
+      const data = captureSelection();
+      if (!data) return;
+      clipboard = data;
       if (pendingMove) pendingMove.cut = false;
       note(tr(tracePreview ? 'Traced selection copied.' : 'Selection copied.'));
     };
@@ -1621,7 +1682,18 @@
         clipboard = captureSelection(); cancelTrace(false);
         note(tr('Traced selection cut to clipboard.')); return;
       }
-      clipboard = captureSelection(); remember();
+      const data = captureSelection();
+      if (!data) return;
+      clipboard = data;
+      if (data.attrFields) {
+        const fields = data.attrFields & ERASABLE_ATTR_FIELDS;
+        if (!fields) { note(tr('Selection copied.')); return; }
+        eraseSelectedAttributes(fields);
+        render();
+        note(tr('Selection cut.'));
+        return;
+      }
+      remember();
       const previous = pendingMove;
       const cleared = copyPixels(clipboard);
       cleared.opacity.fill(0);
@@ -1635,10 +1707,14 @@
     };
     document.querySelector('#paste').onclick = () => {
       if (!clipboard) { note(tr('Copy a selection first.')); return; }
+      if (attrMode && !tracePreview && !clipboard.attrFields) {
+        note(tr('Copy attributes before pasting in attribute mode.'));
+        return;
+      }
       if (tracePreview) cancelTrace(false);
       commitText(); remember();
-      selection = { x: clipboard.x, y: clipboard.y, w: clipboard.w, h: clipboard.h };
-      if (pendingMove?.cut) {
+      selection = clipboard.attrFields ? attributeTarget(dataBounds(clipboard), active()) : dataBounds(clipboard);
+      if (pendingMove?.cut && !clipboard.attrFields) {
         pendingMove.data = copyPixels(clipboard);
         pendingMove.target = { ...selection };
         pendingMove.cut = false;
@@ -2139,12 +2215,18 @@
       if (directions[event.key] && selection && tool !== 'move-layer') {
         event.preventDefault();
         const [dx, dy] = directions[event.key];
-        nudgeSelection(nudgeCoordinate(selection.x, dx, event.shiftKey) - selection.x,
-          nudgeCoordinate(selection.y, dy, event.shiftKey) - selection.y);
+        nudgeSelection(dx, dy, event.shiftKey);
         return;
       }
       if (selection && (event.key === 'Delete' || event.key === 'Backspace')) {
-        event.preventDefault(); remember(); removeSelectionPixels(); render();
+        event.preventDefault();
+        if (!tracePreview && (attrMode || pendingMove?.data.attrFields)) {
+          const fields = (attrMode ? selectedAttrFields() : pendingMove.data.attrFields) & ERASABLE_ATTR_FIELDS;
+          if (!fields) { note(tr('Enable PAPER or BRIGHT to clear it.')); return; }
+          eraseSelectedAttributes(fields); render();
+          note(tr('Selected attributes cleared.')); return;
+        }
+        remember(); removeSelectionPixels(); render();
         note(tr('Selection cleared. Clipboard unchanged.')); return;
       }
       if (tool === 'move-layer' && directions[event.key]) {

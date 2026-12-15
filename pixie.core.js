@@ -169,6 +169,13 @@ window.PIXIE_GEOMETRY = (() => {
     w: Math.abs(a.x - b.x) + 1, h: Math.abs(a.y - b.y) + 1,
   });
   const cellPoint = point => ({ x: point.x >> 3, y: point.y >> 3 });
+  function alignCellSelection(bounds, origin) {
+    const x = origin.x + ((bounds.x - origin.x) & ~7);
+    const y = origin.y + ((bounds.y - origin.y) & ~7);
+    const right = origin.x + ((bounds.x + bounds.w - 1 - origin.x) & ~7) + 8;
+    const bottom = origin.y + ((bounds.y + bounds.h - 1 - origin.y) & ~7) + 8;
+    return { x, y, w: right - x, h: bottom - y };
+  }
 
   function selectionRectangle(a, b, snap, width, height) {
     const rect = rectangle(a, b);
@@ -184,18 +191,20 @@ window.PIXIE_GEOMETRY = (() => {
     a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
   function scaleSelection(data, width, height) {
-    const bits = new Uint8Array(width * height);
-    const colors = new Uint8Array(bits.length);
-    const opacity = new Uint8Array(bits.length);
-    const attrPresence = data.attrPresence ? new Uint8Array(bits.length) : undefined;
-    for (let y = 0; y < height; y++) {
-      const sourceY = Math.min(data.h - 1, Math.floor(y * data.h / height));
-      for (let x = 0; x < width; x++) {
-        const sourceX = Math.min(data.w - 1, Math.floor(x * data.w / width));
-        const source = sourceY * data.w + sourceX, target = y * width + x;
-        bits[target] = data.bits[source];
+    const step = data.attrFields ? 8 : 1;
+    const columns = width / step, rows = height / step, sourceColumns = data.w / step;
+    const colors = new Uint8Array(columns * rows);
+    const bits = data.bits ? new Uint8Array(colors.length) : undefined;
+    const opacity = data.opacity ? new Uint8Array(colors.length) : undefined;
+    const attrPresence = data.attrPresence ? new Uint8Array(colors.length) : undefined;
+    for (let y = 0; y < rows; y++) {
+      const sourceY = Math.floor(y * data.h / height);
+      for (let x = 0; x < columns; x++) {
+        const sourceX = Math.floor(x * data.w / width);
+        const source = sourceY * sourceColumns + sourceX, target = y * columns + x;
         colors[target] = data.colors[source];
-        opacity[target] = data.opacity[source];
+        if (bits) bits[target] = data.bits[source];
+        if (opacity) opacity[target] = data.opacity[source];
         if (attrPresence) attrPresence[target] = data.attrPresence[source];
       }
     }
@@ -307,15 +316,16 @@ window.PIXIE_GEOMETRY = (() => {
     return cellMode ? { x: end.x * 8, y: end.y * 8 } : end;
   }
 
-  return { rectangle, cellPoint, selectionRectangle, contains, sameSelection, scaleSelection,
+  return { rectangle, cellPoint, selectionRectangle, alignCellSelection, contains, sameSelection, scaleSelection,
     resizedSelection, nudgeCoordinate, connectedArea, walkLine, ellipseOutline, lineEnd, ellipseEndpoint };
 })();
 
 window.PIXIE_SELECTION = (() => {
-  const { INK, PAPER, layerBit, layerOpaque, layerAttr, layerAttrMask, extraKey, restoreAttrFields,
-    writeLayerBit, writeLayerPaper, writeLayerAttr, clearLayerAttr } = window.PIXIE_LAYER;
-  const copyPixels = data => ({ ...data, bits: data.bits.slice(),
-    colors: data.colors.slice(), opacity: data.opacity.slice(), attrPresence: data.attrPresence?.slice() });
+  const { INK, PAPER, ERASABLE_ATTR_FIELDS, layerBit, layerOpaque, layerAttr, layerAttrMask, extraKey, restoreAttrFields,
+    writeLayerBit, writeLayerPaper, writeLayerAttr, clearLayerAttr, cellAttributeFields, eraseCellAttributes } = window.PIXIE_LAYER;
+  const { alignCellSelection, contains } = window.PIXIE_GEOMETRY;
+  const copyPixels = data => ({ ...data, bits: data.bits?.slice(),
+    colors: data.colors.slice(), opacity: data.opacity?.slice(), attrPresence: data.attrPresence?.slice() });
   const copyMove = move => move ? {
     source: move.source ? { ...move.source } : null, target: { ...move.target },
     sourceLayer: move.sourceLayer, targetLayer: move.targetLayer,
@@ -335,6 +345,29 @@ window.PIXIE_SELECTION = (() => {
     }
     return { x: s.x, y: s.y, w: s.w, h: s.h, bits, colors, opacity, attrPresence };
   }
+  function captureAttributes(bounds, layer, attrFields) {
+    const s = alignCellSelection(bounds, layer);
+    const colors = new Uint8Array(s.w * s.h / 64), attrPresence = new Uint8Array(colors.length);
+    let index = 0;
+    for (let y = s.y - layer.y; y < s.y + s.h - layer.y; y += 8) {
+      for (let x = s.x - layer.x; x < s.x + s.w - layer.x; x += 8) {
+        colors[index] = layerAttr(layer, x, y);
+        // A cell always supplies an INK color; the bitmap determines which pixels use it.
+        attrPresence[index++] = (cellAttributeFields(layer, x, y) | INK) & attrFields;
+      }
+    }
+    return { ...s, colors, attrPresence, attrFields };
+  }
+  function clearAttributes(bounds, layer, fields, replacement = null) {
+    if (!(fields & ERASABLE_ATTR_FIELDS)) return;
+    const s = alignCellSelection(bounds, layer);
+    for (let y = s.y - layer.y; y < s.y + s.h - layer.y; y += 8) {
+      for (let x = s.x - layer.x; x < s.x + s.w - layer.x; x += 8) {
+        if (replacement && contains(replacement, { x: x + layer.x, y: y + layer.y })) continue;
+        eraseCellAttributes(layer, x, y, fields);
+      }
+    }
+  }
   function clear(s, layer) {
     for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++)
       writeLayerBit(layer, x - layer.x, y - layer.y, false);
@@ -348,6 +381,19 @@ window.PIXIE_SELECTION = (() => {
     }
   }
   function stamp(data, x0, y0, layer) {
+    if (data.attrFields) {
+      let index = 0;
+      for (let y = y0 - layer.y; y < y0 + data.h - layer.y; y += 8) {
+        for (let x = x0 - layer.x; x < x0 + data.w - layer.x; x += 8) {
+          const present = data.attrPresence[index];
+          const unset = data.attrFields & ~present;
+          if (unset) eraseCellAttributes(layer, x, y, unset);
+          writeLayerAttr(layer, x, y, data.colors[index++], present);
+          if (present & PAPER) writeLayerPaper(layer, x, y, true);
+        }
+      }
+      return;
+    }
     const attributes = data.attrPresence ? new Map() : null;
     for (let y = 0; y < data.h; y++) for (let x = 0; x < data.w; x++) {
       const lx = x0 + x - layer.x, ly = y0 + y - layer.y;
@@ -370,7 +416,7 @@ window.PIXIE_SELECTION = (() => {
       }
     }
   }
-  return { copyPixels, copyMove, capture, clear, stamp };
+  return { copyPixels, copyMove, capture, captureAttributes, clear, clearAttributes, stamp };
 })();
 
 window.PIXIE_COMPOSITE = (() => {

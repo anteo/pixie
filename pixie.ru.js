@@ -213,6 +213,7 @@ window.PIXIE_RU = Object.freeze({
   'Ellipse: click twice or drag; Shift makes a circle.': 'Эллипс: два щелчка или протяжка; Shift задаёт круг.',
   'Fill a connected area.': 'Заливка связной области.',
   'Select, move, or resize; Shift snaps to 8×8 cells.': 'Выделение и масштабирование; Shift — привязка к знакоместам 8×8.',
+  'Select cells. Delete clears PAPER and BRIGHT if enabled in the palette.': 'Выделяйте знакоместа. Delete очищает «Бумагу» и «Яркость», если они выбраны в палитре.',
   'Drag to move; Shift snaps to 8×8 cells.': 'Перетаскивание перемещает слой; Shift привязывает к знакоместам 8×8.',
   'Click the canvas and type. Enter commits; Escape cancels.': 'Щёлкните на холсте и сразу вводите текст. Enter — готово, Escape — отмена.',
   'cells': 'знакомест',
@@ -248,4 +249,8 @@ window.PIXIE_RU = Object.freeze({
   'ZX attribute preview on.': 'Предпросмотр атрибутов ZX включён.',
   'ZX attribute preview off.': 'Предпросмотр атрибутов ZX выключен.',
   'Selection cleared. Clipboard unchanged.': 'Выделение очищено. Буфер обмена не изменён.',
+  'Selected attributes cleared.': 'Выбранные атрибуты очищены.',
+  'Enable attributes in the palette first.': 'Выберите атрибуты в палитре.',
+  'Enable PAPER or BRIGHT to clear it.': 'Выберите «Бумагу» или «Яркость» для удаления.',
+  'Copy attributes before pasting in attribute mode.': 'Для вставки в этом режиме скопируйте атрибуты.',
 });
