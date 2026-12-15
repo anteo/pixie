@@ -32,6 +32,7 @@
 
   .app-icon {
     display: block;
+    flex: none;
     width: 32px;
     height: 32px;
     image-rendering: pixelated;
@@ -43,7 +44,9 @@
   }
 
   #app-tagline {
+    flex: 1;
     min-width: 0;
+    margin: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -57,12 +60,53 @@
     color: #7f8590;
   }
 
+  #app-links {
+    display: flex;
+    flex: none;
+    gap: 12px;
+    font-size: 12px;
+  }
+
+  #app-links a {
+    color: #c5c8d0;
+    text-underline-offset: 3px;
+  }
+
+  #app-links a:hover {
+    color: var(--active-accent);
+  }
+
   #app-version {
     flex: none;
     margin-left: auto;
     color: #9da3af;
     font: 12px ui-monospace, monospace;
     white-space: nowrap;
+  }
+
+  @media (max-width: 620px) {
+    header {
+      flex-wrap: wrap;
+      row-gap: 4px;
+    }
+
+    #app-tagline {
+      flex-basis: 100%;
+      order: 1;
+      white-space: normal;
+    }
+
+    #app-tagline::before {
+      content: none;
+    }
+
+    #app-links {
+      margin-left: auto;
+    }
+
+    #app-version {
+      margin-left: 4px;
+    }
   }
 
   p {

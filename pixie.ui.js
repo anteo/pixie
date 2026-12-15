@@ -11,9 +11,10 @@ window.PIXIE_I18N = (() => {
   function applyLocale() {
     document.documentElement.lang = russian ? 'ru' : 'en';
     document.title = tr('Pixie — The ZX Spectrum graphics editor');
+    if (russian) document.querySelector('#app-readme').href = 'https://github.com/anteo/pixie/blob/main/README.ru.md';
     const text = {
       'header h1': 'Pixie',
-      '#app-tagline': 'The ZX Spectrum graphics editor',
+      '#app-tagline': 'ZX Spectrum graphics editor with layers, image tracing, and SCR import and export.',
       '#status': 'Blank project.',
       '#new-dialog-title': 'New document',
       '#new-dialog legend': 'Size',
@@ -29,6 +30,7 @@ window.PIXIE_I18N = (() => {
     for (const [selector, value] of Object.entries(text)) document.querySelector(selector).textContent = tr(value);
     for (const element of document.querySelectorAll('[data-i18n]')) element.textContent = tr(element.dataset.i18n);
     const labels = {
+      '#app-links': [null, 'Project links'],
       '#new': ['New blank document (N)', 'New blank document'],
       '#open-project': ['Open Pixie project (⌘O)', 'Open Pixie project'],
       '#save-project': ['Save Pixie project (⌘S)', 'Save Pixie project'],

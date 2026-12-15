@@ -1,6 +1,7 @@
 window.PIXIE_RU = Object.freeze({
   'Pixie — The ZX Spectrum graphics editor': 'Pixie — редактор графики ZX Spectrum',
-  'The ZX Spectrum graphics editor': 'Редактор графики ZX Spectrum',
+  'ZX Spectrum graphics editor with layers, image tracing, and SCR import and export.': 'Редактор графики ZX Spectrum со слоями, трассировкой изображений, импортом и экспортом SCR.',
+  'Project links': 'Ссылки проекта',
   'Layers': 'Слои',
   'Background': 'Фон',
   'References': 'Референсы',
