@@ -35,6 +35,7 @@ window.PIXIE_I18N = (() => {
       '#open': ['Import SCR (⌘⇧O)', 'Import SCR'],
       '#save': ['Export SCR (⌘⇧S)', 'Export SCR'],
       '#save-png': ['Export PNG (Alt+P)', 'Export PNG'],
+      '#select-all': ['Select all (Cmd/Ctrl+A)', 'Select all'],
       '#copy': ['Copy selection (⌘C)', 'Copy selection'],
       '#cut': ['Cut selection (⌘X)', 'Cut selection'],
       '#paste': ['Paste (⌘V)', 'Paste'],

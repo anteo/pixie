@@ -1677,6 +1677,33 @@
     document.querySelector('#layer-up').onclick = () => moveLayerStack(1);
     document.querySelector('#layer-down').onclick = () => moveLayerStack(-1);
     document.querySelector('#layer-merge').onclick = mergeDown;
+    function selectAll() {
+      if (drag || shapePress || textDrag || traceDrag) return;
+      const canvas = { x: 0, y: 0, w: W, h: H };
+      if (tracePreview) {
+        const before = traceState();
+        traceControlsUI.clearTimer();
+        changeTraceArea(canvas);
+        recordTraceChange(before);
+        updateCanvasCursor();
+        return;
+      }
+      commitText();
+      const bounds = attrMode ? canvasCellBounds(active()) : canvas;
+      if (pendingMove || selectedReference >= 0 || !sameSelection(selection, bounds)) {
+        remember();
+        finishPendingMove();
+        selection = bounds;
+        if (selectedReference >= 0) {
+          selectedReference = -1;
+          renderReferenceList();
+        }
+      }
+      setTool('select');
+      render();
+      note(tr('Canvas selected.'));
+    }
+    document.querySelector('#select-all').onclick = selectAll;
     function captureSelection() {
       if (tracePreview) {
         traceControlsUI.clearTimer();
@@ -2205,6 +2232,9 @@
           event.preventDefault(); if (event.shiftKey) redoTrace(); else undoTrace(); return;
         }
         if (typing) return;
+        if (code === 'KeyA' && !event.altKey && !event.shiftKey && !document.querySelector('dialog[open]')) {
+          event.preventDefault(); selectAll(); return;
+        }
         if (code === 'KeyZ') {
           event.preventDefault();
           if (!event.shiftKey && cancelDrawingGesture()) return;
