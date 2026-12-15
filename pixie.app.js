@@ -909,11 +909,18 @@
         : selectionRectangle(drag.start, end, snap);
     }
     const canvasCellBounds = layer => alignCellSelection({ x: 0, y: 0, w: W, h: H }, layer);
+    function constrainSelectionTarget(target, bounds = { x: 0, y: 0, w: W, h: H }, step = 1) {
+      const position = (value, start, size, extent) => {
+        const snapped = Math.round((value - start) / step) * step;
+        // Keep at least one pixel or cell of the selection inside the canvas.
+        return start + Math.max(step - extent, Math.min(size - step, snapped));
+      };
+      return { ...target,
+        x: position(target.x, bounds.x, bounds.w, target.w),
+        y: position(target.y, bounds.y, bounds.h, target.h) };
+    }
     function attributeTarget(target, layer) {
-      const bounds = canvasCellBounds(layer);
-      const x = Math.round((target.x - bounds.x) / 8) * 8;
-      const y = Math.round((target.y - bounds.y) / 8) * 8;
-      return { ...target, x: bounds.x + clamp(x, bounds.w - 8), y: bounds.y + clamp(y, bounds.h - 8) };
+      return constrainSelectionTarget(target, canvasCellBounds(layer), 8);
     }
     function resizeAttributeSelection(bounds, handle, dx, dy, layer) {
       const canvas = canvasCellBounds(layer);
@@ -1026,7 +1033,7 @@
       const target = { ...drag.source, x: drag.source.x + p.x - drag.start.x,
         y: drag.source.y + p.y - drag.start.y };
       return drag.data.attrFields ? attributeTarget(target, layers[pendingMove?.targetLayer ?? activeLayer])
-        : { ...target, x: clamp(target.x, W - 1), y: clamp(target.y, H - 1) };
+        : constrainSelectionTarget(target);
     }
     function nudgeSelection(dx, dy, snap) {
       if (!selection) return;
@@ -1034,8 +1041,8 @@
       if (!data) return;
       const bounds = data.attrFields && !pendingMove ? dataBounds(data) : selection;
       const target = data.attrFields ? attributeTarget({ ...bounds, x: bounds.x + dx * 8, y: bounds.y + dy * 8 },
-        layers[pendingMove?.targetLayer ?? activeLayer]) : { ...bounds,
-        x: clamp(nudgeCoordinate(bounds.x, dx, snap), W - 1), y: clamp(nudgeCoordinate(bounds.y, dy, snap), H - 1) };
+        layers[pendingMove?.targetLayer ?? activeLayer]) : constrainSelectionTarget({ ...bounds,
+        x: nudgeCoordinate(bounds.x, dx, snap), y: nudgeCoordinate(bounds.y, dy, snap) });
       if (sameSelection(selection, target)) return;
       if (tracePreview) {
         if (traceDrag) return;
@@ -1349,23 +1356,24 @@
     }
     function moveTraceDrag(event, immediate = false) {
       if (!traceDrag || traceDrag.pointerId !== event.pointerId) return;
-      const raw = point(event), p = { x: clamp(raw.x, W - 1), y: clamp(raw.y, H - 1) };
+      const raw = point(event);
+      const p = traceDrag.kind === 'move' ? raw : { x: clamp(raw.x, W - 1), y: clamp(raw.y, H - 1) };
       const dx = p.x - traceDrag.start.x, dy = p.y - traceDrag.start.y;
       if (!dx && !dy && !traceDrag.moved) return;
       traceDrag.moved = true;
       if (traceDrag.kind === 'move') {
         traceControlsUI.clearTimer();
-        const target = { ...traceDrag.target,
-          x: clamp(traceDrag.target.x + dx, W - 1), y: clamp(traceDrag.target.y + dy, H - 1) };
+        const target = constrainSelectionTarget({ ...traceDrag.target,
+          x: traceDrag.target.x + dx, y: traceDrag.target.y + dy });
         pendingMove.target = target; selection = { ...target }; render();
         return;
       }
       const area = traceDrag.kind === 'new'
         ? selectionRectangle(traceDrag.start, p, event.shiftKey || shiftHeld)
         : resizeTraceArea(traceDrag.area, traceDrag.kind, dx, dy, event.shiftKey || shiftHeld);
-      const target = traceDrag.kind === 'new' ? area : {
+      const target = traceDrag.kind === 'new' ? area : constrainSelectionTarget({
         x: area.x + traceDrag.target.x - traceDrag.area.x,
-        y: area.y + traceDrag.target.y - traceDrag.area.y, w: area.w, h: area.h };
+        y: area.y + traceDrag.target.y - traceDrag.area.y, w: area.w, h: area.h });
       traceDrag.nextArea = area; traceDrag.nextTarget = target;
       queueTraceArea(area, target, immediate);
     }
@@ -1538,7 +1546,7 @@
         moveDraggedLayer(p, event.shiftKey || shiftHeld);
       }
       if (drag.action === 'select') previewSelection(p, event.shiftKey || shiftHeld, event.clientX, event.clientY);
-      else if (drag.action === 'move') previewMove(moveTarget(p));
+      else if (drag.action === 'move') previewMove(moveTarget(raw));
       else if (drag.action === 'resize') previewSelectionResize(p, event.shiftKey || shiftHeld, event.clientX, event.clientY);
       else render();
       drag.last = p;
@@ -1596,7 +1604,7 @@
         selection = nextSelection;
       }
       if (drag.action === 'move') {
-        const raw = point(event), p = { x: clamp(raw.x, W - 1), y: clamp(raw.y, H - 1) };
+        const p = point(event);
         const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
         if (dx || dy) {
           const target = moveTarget(p);

@@ -219,13 +219,13 @@ window.PIXIE_GEOMETRY = (() => {
     };
     let { x, y, w, h } = bounds;
     if (dx && handle.includes('w')) {
-      w = extent(bounds.w - dx, bounds.x + bounds.w);
+      w = extent(bounds.w - dx, Math.min(width, bounds.x + bounds.w));
       x = bounds.x + bounds.w - w;
-    } else if (dx && handle.includes('e')) w = extent(bounds.w + dx, width - bounds.x);
+    } else if (dx && handle.includes('e')) w = extent(bounds.w + dx, Math.min(width, width - bounds.x));
     if (dy && handle.includes('n')) {
-      h = extent(bounds.h - dy, bounds.y + bounds.h);
+      h = extent(bounds.h - dy, Math.min(height, bounds.y + bounds.h));
       y = bounds.y + bounds.h - h;
-    } else if (dy && handle.includes('s')) h = extent(bounds.h + dy, height - bounds.y);
+    } else if (dy && handle.includes('s')) h = extent(bounds.h + dy, Math.min(height, height - bounds.y));
     return { x, y, w, h };
   }
 
