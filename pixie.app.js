@@ -93,7 +93,7 @@
     }
     let tool = 'draw', attrMode = false, zoom = 6, selection = null, drag = null, clipboard = null;
     let lineSession = null, rectangleSession = null, shapePress = null, textDrag = null;
-    let pendingMove = null;
+    let pendingMove = null, textAttributePreview = null;
     const attributeSelectionTip = 'Select cells. Delete clears PAPER and BRIGHT if enabled in the palette.';
     const attrModeButton = document.querySelector('#attr-mode');
     attrModeButton.onclick = () => {
@@ -102,6 +102,7 @@
       attrModeButton.setAttribute('aria-pressed', String(attrMode));
       updateBrushSettingsVisibility();
       refreshPolyline(); refreshRectangle();
+      if (textUI.session) previewText();
       note(tr(attrMode ? (tool === 'select' ? attributeSelectionTip : 'Drawing 8×8 cell attributes.') : 'Drawing pixels.'));
     };
     const strokeSettingsPanel = document.querySelector('#stroke-settings');
@@ -259,6 +260,17 @@
     }
     function render(composite = null, outline = null, previews = null) {
       if (!previews && pendingMove) previews = pendingPreviewLayers();
+      if (textAttributePreview) {
+        const { position, data } = textAttributePreview;
+        const index = layers.indexOf(position.layer);
+        if (index >= 0) {
+          const draft = cloneLayer(layerForPreview(index, previews));
+          withLayer(index, draft, () => paintTextAttributes(position, data));
+          previews = new Map(previews);
+          previews.set(index, draft);
+          composite = null;
+        }
+      }
       const referenceCoverage = references.some(reference => reference.visible && reference.opacity > 0)
         ? compositePixels(previews, layers, -1).coverage : null;
       const soloLayers = layers.map((layer, index) => layerForPreview(index, previews))
@@ -1242,14 +1254,26 @@
       showShapeMeasure(drag.attrMode ? `${size.w / 8}×${size.h / 8} ${tr('cells')}`
         : `${size.w}×${size.h} px`, clientX, clientY);
     }
+    function paintTextAttributes(position, data) {
+      const layer = active(), cells = new Set();
+      for (let y = 0; y < data.h; y++) for (let x = 0; x < data.w; x++) {
+        if (!data.bits[y * data.w + x]) continue;
+        const px = position.x + x, py = position.y + y;
+        const key = extraKey(px - layer.x, py - layer.y);
+        if (cells.has(key)) continue;
+        cells.add(key);
+        paintAttrCell(px, py);
+      }
+    }
     function drawText(p, value) {
       const data = textUI.textPixels(value);
-      if (!data) return;
+      if (!data || (attrMode && !selectedAttrFields())) return;
       finishPendingMove();
       remember();
       const targetIndex = layers.indexOf(p.layer);
       const index = targetIndex >= 0 ? targetIndex : activeLayer;
       withLayer(index, layers[index], () => {
+        if (attrMode) { paintTextAttributes(p, data); return; }
         for (let y = 0; y < data.h; y++) for (let x = 0; x < data.w; x++) {
           const i = y * data.w + x, dx = p.x + x, dy = p.y + y;
           if (data.opacity[i]) {
@@ -1265,9 +1289,13 @@
       tr, note, textEntry, textPreview, textFont, textFontList, textLocalFonts,
       textSize, textBold, textItalic, getActiveLayer: active, drawText,
       getSize: () => ({ W, H }),
-      getDrawState: () => ({ paperUnchanged, bright, normal, attr: activeAttr(),
+      getDrawState: () => ({ attrMode, paperUnchanged, bright, normal, attr: activeAttr(),
         previewAttr: previewDrawingAttr }),
-      onPreview: () => navigatorUi?.drawNavigator(),
+      onPreview: preview => {
+        const redraw = preview || textAttributePreview;
+        textAttributePreview = preview;
+        if (redraw) render(); else navigatorUi?.drawNavigator();
+      },
     });
     const { previewText, commitText, cancelText, startText } = textUI;
     function moveTextDrag(event) {

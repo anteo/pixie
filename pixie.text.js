@@ -105,13 +105,13 @@ window.PIXIE_TEXT_UI = (() => {
     }
     function previewText() {
       const { W, H } = getSize();
-      const { bright, normal, paperUnchanged, previewAttr } = getDrawState();
+      const { attrMode, bright, normal, paperUnchanged, previewAttr } = getDrawState();
       textPreview.clearRect(0, 0, W, H);
-      if (!textSession) { dragHandle = null; onPreview?.(); return; }
+      if (!textSession) { dragHandle = null; onPreview?.(null); return; }
       const caretIndex = textEntry.selectionDirection === 'backward'
         ? textEntry.selectionStart : textEntry.selectionEnd;
       const data = textPixels(textEntry.value, caretIndex ?? textEntry.value.length);
-      if (data) {
+      if (data && !attrMode) {
         for (let y = 0; y < data.h; y++) for (let x = 0; x < data.w; x++) {
           const bit = data.bits[y * data.w + x];
           if (!bit && paperUnchanged) continue;
@@ -129,7 +129,7 @@ window.PIXIE_TEXT_UI = (() => {
         ? textSession.y + textHeight + 2 : Math.max(0, textSession.y - 3);
       dragHandle = { x: textSession.x, y: handleY, w: Math.max(8, data?.w || 0) };
       textPreview.fillRect(dragHandle.x, dragHandle.y, dragHandle.w, 1);
-      onPreview?.();
+      onPreview?.(attrMode && data ? { position: textSession, data } : null);
     }
     function commitText() {
       if (!textSession) return;
