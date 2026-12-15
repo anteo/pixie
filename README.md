@@ -32,7 +32,7 @@ Click a preview to open it at full size.
 - **Trace controls.** Adjust color, noise, dithering, and neighboring cell color consistency with a live preview.
 - **Selections.** Copy, cut, erase, and move pixels in a floating selection before applying or canceling the change.
 - **Selection resizing.** Scale a selection from its original pixels, so repeated resizing does not compound detail loss.
-- **Transparency.** INK pixels are opaque; PAPER can be transparent for an entire 8×8 cell. The crossed-out palette swatch leaves the corresponding INK or PAPER color unchanged while drawing pixels or attributes. Erasing in attribute mode clears the cell, including its PAPER.
+- **Transparency.** INK pixels are opaque. PAPER can be transparent for an entire 8×8 cell. The crossed-out palette swatch leaves the corresponding field unchanged. Erasing attributes clears PAPER or BRIGHT and preserves the bitmap and INK color.
 - **Attribute painting.** Use drawing tools on whole 8×8 color cells instead of individual pixels.
 - **Solo preview.** Highlight one or more layers while dimming the rest, including the combined ZX rendering when attribute preview is on.
 - **Polylines.** Draw connected segments, with optional horizontal, vertical, or 45° constraint.
@@ -56,7 +56,7 @@ Refreshing the page or reopening Pixie in a new tab restores the latest workspac
 
 The ZX Spectrum can store only one INK/PAPER color pair and one BRIGHT setting per 8×8 cell. Colors from overlapping or shifted layers may therefore be approximated when ZX preview is enabled or when exporting SCR. Merging layers also encodes the result to ZX attributes.
 
-Painting sets each selected attribute in the 8×8 cell independently. An explicitly set BRIGHT applies to the hue underneath transparent PAPER, even after erasing the last INK pixel. Erase the entire cell in attribute mode to remove its effect from the layer.
+Painting sets each selected attribute in the 8×8 cell independently. An explicitly set BRIGHT applies to the hue underneath transparent PAPER, even after erasing the last INK pixel. Clear BRIGHT in attribute mode to return to the underlying brightness.
 
 ## Quick start
 

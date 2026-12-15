@@ -2,6 +2,7 @@ window.PIXIE_LAYER = (() => {
   const MAX_W = 256, MAX_H = 192;
   const INK = 0x07, PAPER = 0x38, BRIGHT = 0x40;
   const ATTR_FIELDS = INK | PAPER | BRIGHT;
+  const ERASABLE_ATTR_FIELDS = PAPER | BRIGHT;
   const offset = (x, y) => ((y & 0xc0) << 5) | ((y & 7) << 8) | ((y & 0x38) << 2) | (x >> 3);
   const attrIndex = (x, y) => (y >> 3) * 32 + (x >> 3);
   // INK bits are always opaque; PAPER transparency belongs to the whole 8×8 cell.
@@ -84,6 +85,16 @@ window.PIXIE_LAYER = (() => {
       cell.attrMask |= mask & ATTR_FIELDS;
     }
   }
+  function cellAttributeFields(layer, x, y) {
+    const mask = layerAttrMask(layer, x, y);
+    return layerPaperOpaque(layer, x, y) ? mask | PAPER : mask & ~PAPER;
+  }
+  function eraseCellAttributes(layer, x, y, fields) {
+    fields &= ERASABLE_ATTR_FIELDS;
+    if (!fields) return;
+    clearLayerAttr(layer, x, y, fields);
+    if (fields & PAPER) writeLayerPaper(layer, x, y, false);
+  }
   const restoreAttrFields = mask => mask === 1 ? ATTR_FIELDS : mask;
   function restoreAttrMask(layer) {
     if (layer.attrMask) {
@@ -146,9 +157,9 @@ window.PIXIE_LAYER = (() => {
     for (let dy = 0; dy < 8; dy++) for (let dx = 0; dx < 8; dx++)
       writeLayerBit(layer, x + dx, y + dy, !layerBit(layer, x + dx, y + dy));
   }
-  return { INK, PAPER, BRIGHT, ATTR_FIELDS, offset, attrIndex, emptyLayer, extraKey,
+  return { INK, PAPER, BRIGHT, ATTR_FIELDS, ERASABLE_ATTR_FIELDS, offset, attrIndex, emptyLayer, extraKey,
     layerBit, layerOpaque, layerPaperOpaque, layerAttr, layerAttrMask,
-    writeLayerBit, writeLayerPaper, writeLayerAttr, clearLayerAttr,
+    writeLayerBit, writeLayerPaper, writeLayerAttr, clearLayerAttr, cellAttributeFields, eraseCellAttributes,
     restoreAttrFields, restoreAttrMask, cloneLayer, cellsWithInkColor, swapCellColorRoles };
 })();
 

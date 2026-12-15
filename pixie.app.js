@@ -5,9 +5,9 @@
     const { download, fileStem, askName, askFileName, decodeReference, readReference, canWriteProject } =
       window.PIXIE_FILES.create(tr);
     let W = MAX_W, H = MAX_H;
-    const { INK, PAPER, BRIGHT, ATTR_FIELDS, offset, attrIndex, emptyLayer, extraKey,
+    const { INK, PAPER, BRIGHT, ATTR_FIELDS, ERASABLE_ATTR_FIELDS, offset, attrIndex, emptyLayer, extraKey,
       layerBit, layerOpaque, layerPaperOpaque, layerAttr, layerAttrMask,
-      writeLayerBit, writeLayerPaper, writeLayerAttr, clearLayerAttr,
+      writeLayerBit, writeLayerPaper, writeLayerAttr, cellAttributeFields, eraseCellAttributes,
       restoreAttrFields, restoreAttrMask, cloneLayer } = window.PIXIE_LAYER;
     let layers = [emptyLayer(tr('Layer {number}', { number: 1 }))];
     let activeLayer = 0;
@@ -164,8 +164,7 @@
     }
     function attributeCellMatches(x, y, fields) {
       const layer = active(), sx = x - layer.x, sy = y - layer.y;
-      const mask = layerAttrMask(layer, sx, sy);
-      const presentFields = layerPaperOpaque(layer, sx, sy) ? mask | PAPER : mask & ~PAPER;
+      const presentFields = cellAttributeFields(layer, sx, sy);
       return (presentFields & fields) === fields
         && (layerAttr(layer, sx, sy) & fields) === (activeAttr() & fields);
     }
@@ -175,12 +174,7 @@
         return;
       }
       const layer = active(), sx = x - layer.x, sy = y - layer.y;
-      clearLayerAttr(layer, sx, sy, clearFields);
-      if (clearFields & PAPER) writeLayerPaper(layer, sx, sy, false);
-      if (!(clearFields & INK)) return;
-      const x0 = sx & ~7, y0 = sy & ~7;
-      for (let py = y0; py < y0 + 8; py++) for (let px = x0; px < x0 + 8; px++)
-        writeLayerBit(layer, px, py, false);
+      eraseCellAttributes(layer, sx, sy, clearFields);
     }
     function recolorSelection(kind, index) {
       if (pendingMove) {
@@ -1406,7 +1400,8 @@
         pointerId: event.pointerId };
       if (tool === 'draw') {
         if (drag.attrMode) {
-          drag.on = !forceErase && !attributeCellMatches(p.x, p.y, attributeBrushFields);
+          drag.on = !forceErase && (!(attributeBrushFields & ERASABLE_ATTR_FIELDS) ||
+            !attributeCellMatches(p.x, p.y, attributeBrushFields));
           drag.clearFields = forceErase ? ATTR_FIELDS : attributeBrushFields;
         } else drag.on = !forceErase && !bit(p.x, p.y);
       }
