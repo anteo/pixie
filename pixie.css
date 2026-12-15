@@ -70,6 +70,12 @@
   #app-links a {
     color: #c5c8d0;
     text-underline-offset: 3px;
+    white-space: nowrap;
+  }
+
+  #app-links svg {
+    margin-inline-end: 4px;
+    vertical-align: -3px;
   }
 
   #app-links a:hover {
