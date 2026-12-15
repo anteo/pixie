@@ -1066,7 +1066,7 @@
     }
     const { paintBrush, brushLine, line, paintShape, paintAttributeShape, fillArea } = window.PIXIE_DRAW.create({
       getState: () => ({ layer: active(), width: W, height: H, attrMode,
-        strokeWidth, brushShape }),
+        attrFields: selectedAttrFields(), strokeWidth, brushShape }),
       setBit, paintAttrCell, paintAttributeBlock, remember,
     });
     function paintAttributeStroke(start, end, { on, clearFields }) {

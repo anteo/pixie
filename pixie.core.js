@@ -1026,7 +1026,7 @@ window.PIXIE_PROJECT = (() => {
 })();
 
 window.PIXIE_DRAW = (() => {
-  const { layerAttr, layerBit, layerOpaque, layerPaperOpaque } = window.PIXIE_LAYER;
+  const { INK, ATTR_FIELDS, layerAttr, layerBit, layerOpaque, cellAttributeFields } = window.PIXIE_LAYER;
   const { rectangle, cellPoint, walkLine, ellipseOutline, connectedArea } = window.PIXIE_GEOMETRY;
   function create({ getState, setBit, paintAttrCell, paintAttributeBlock, remember }) {
     function paintPixel(x, y, on) {
@@ -1107,19 +1107,22 @@ window.PIXIE_DRAW = (() => {
       }
     }
     function fillArea(point, forceErase, previousSelection) {
-      const { layer, width, height, attrMode } = getState();
+      const { layer, width, height, attrMode, attrFields } = getState();
       const sx = point.x - layer.x, sy = point.y - layer.y;
       if (attrMode) {
+        const fields = forceErase ? ATTR_FIELDS : attrFields;
+        if (!fields) return;
         const left = Math.floor(-layer.x / 8), top = Math.floor(-layer.y / 8);
         const columns = Math.floor((width - 1 - layer.x) / 8) - left + 1;
         const rows = Math.floor((height - 1 - layer.y) / 8) - top + 1;
         const startX = Math.floor(sx / 8) - left, startY = Math.floor(sy / 8) - top;
-        const source = layerAttr(layer, sx, sy) | (layerPaperOpaque(layer, sx, sy) ? 128 : 0);
+        const keyAt = (x, y) => {
+          const present = (cellAttributeFields(layer, x, y) | INK) & fields;
+          return (present << 8) | (layerAttr(layer, x, y) & present);
+        };
+        const source = keyAt(sx, sy);
         const queue = connectedArea(columns, rows, startX, startY,
-          (x, y) => {
-            const px = (left + x) * 8, py = (top + y) * 8;
-            return (layerAttr(layer, px, py) | (layerPaperOpaque(layer, px, py) ? 128 : 0)) === source;
-          });
+          (x, y) => keyAt((left + x) * 8, (top + y) * 8) === source);
         remember(previousSelection);
         for (const cell of queue) {
           const x = cell % columns, y = Math.floor(cell / columns);
