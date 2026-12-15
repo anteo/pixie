@@ -1070,10 +1070,9 @@
       setBit, paintAttrCell, paintAttributeBlock, remember,
     });
     function paintAttributeStroke(start, end, { on, clearFields }) {
-      const { x, y } = active();
-      const first = cellPoint({ x: start.x - x, y: start.y - y });
-      const last = cellPoint({ x: end.x - x, y: end.y - y });
-      walkLine(first, last, (cx, cy) => paintAttributeBlock(x + cx * 8, y + cy * 8, on, clearFields));
+      const layer = active();
+      walkLine(cellPoint(start, layer), cellPoint(end, layer),
+        (cx, cy) => paintAttributeBlock(layer.x + cx * 8, layer.y + cy * 8, on, clearFields));
     }
     const shapeMeasure = document.querySelector('#shape-measure');
     function lineEnd(start, end, shifted, maxX = W - 1, maxY = H - 1) {
@@ -1086,11 +1085,12 @@
       shapeMeasure.style.left = `${Math.max(8, Math.min(clientX + 14, window.innerWidth - shapeMeasure.offsetWidth - 8))}px`;
       shapeMeasure.style.top = `${Math.max(8, Math.min(clientY + 14, window.innerHeight - shapeMeasure.offsetHeight - 8))}px`;
     }
-    function lineEndpoint(start, raw, shifted) {
+    function lineEndpoint(start, raw, shifted, layer) {
       if (attrMode) {
-        const first = cellPoint(start);
-        const last = lineEnd(first, cellPoint(raw), shifted, Math.ceil(W / 8) - 1, Math.ceil(H / 8) - 1);
-        return { end: { x: last.x * 8, y: last.y * 8 },
+        const bounds = canvasCellBounds(layer);
+        const first = cellPoint(start, bounds);
+        const last = lineEnd(first, cellPoint(raw, bounds), shifted, bounds.w / 8 - 1, bounds.h / 8 - 1);
+        return { end: { x: bounds.x + last.x * 8, y: bounds.y + last.y * 8 },
           length: Math.max(Math.abs(last.x - first.x), Math.abs(last.y - first.y)) + 1,
           unit: tr('cells') };
       }
@@ -1098,8 +1098,9 @@
       return { end, length: Math.max(Math.abs(end.x - start.x), Math.abs(end.y - start.y)) + 1,
         unit: 'px' };
     }
-    function ellipseEndpoint(start, raw, shifted, cellMode) {
-      return window.PIXIE_GEOMETRY.ellipseEndpoint(start, raw, shifted, cellMode, W, H);
+    function ellipseEndpoint(start, raw, shifted, cellMode, layer) {
+      const bounds = cellMode ? canvasCellBounds(layer) : { w: W, h: H };
+      return window.PIXIE_GEOMETRY.ellipseEndpoint(start, raw, shifted, cellMode, bounds.w, bounds.h, bounds);
     }
     function previewPolyline(raw, shifted, clientX, clientY) {
       if (!lineSession) return;
@@ -1107,8 +1108,8 @@
       if (index < 0) { stopLineSession(); return; }
       lineSession.raw = raw;
       lineSession.pointer = { x: clientX, y: clientY };
-      const { end, length, unit } = lineEndpoint(lineSession.start, raw, shifted);
       const layer = layers[index];
+      const { end, length, unit } = lineEndpoint(lineSession.start, raw, shifted, layer);
       const previewLayer = cloneLayer(layer);
       withLayer(index, previewLayer, () => {
         if (attrMode) paintAttributeShape('line', lineSession.start, end);
@@ -1135,7 +1136,7 @@
       }
       const index = layers.indexOf(lineSession.layer);
       if (index < 0) { stopLineSession(); return; }
-      const { end } = lineEndpoint(lineSession.start, p, shifted);
+      const { end } = lineEndpoint(lineSession.start, p, shifted, layers[index]);
       if (!lineSession.committed) { remember(); lineSession.committed = true; }
       withLayer(index, layers[index], () => {
         if (attrMode) paintAttributeShape('line', lineSession.start, end);
@@ -1150,9 +1151,9 @@
       if (index < 0) { stopRectangleSession(); return; }
       rectangleSession.raw = raw;
       rectangleSession.pointer = { x: clientX, y: clientY };
-      const end = rectangleSession.action === 'ellipse'
-        ? ellipseEndpoint(rectangleSession.start, raw, shifted, rectangleSession.attrMode) : raw;
       const layer = layers[index];
+      const end = rectangleSession.action === 'ellipse'
+        ? ellipseEndpoint(rectangleSession.start, raw, shifted, rectangleSession.attrMode, layer) : raw;
       const previewLayer = cloneLayer(layer);
       withLayer(index, previewLayer, () => {
         if (rectangleSession.attrMode) paintAttributeShape(rectangleSession.action, rectangleSession.start, end, rectangleSession.on);
@@ -1160,8 +1161,8 @@
       });
       const previews = new Map([[index, previewLayer]]);
       render(flatten(previews), null, previews);
-      const size = rectangle(rectangleSession.attrMode ? cellPoint(rectangleSession.start) : rectangleSession.start,
-        rectangleSession.attrMode ? cellPoint(end) : end);
+      const size = rectangle(rectangleSession.attrMode ? cellPoint(rectangleSession.start, layer) : rectangleSession.start,
+        rectangleSession.attrMode ? cellPoint(end, layer) : end);
       showShapeMeasure(`${size.w}×${size.h} ${rectangleSession.attrMode ? tr('cells') : 'px'}`, clientX, clientY);
     }
     function stopRectangleSession() {
@@ -1188,7 +1189,7 @@
       const index = layers.indexOf(rectangleSession.layer);
       if (index < 0) { stopRectangleSession(); return false; }
       const end = rectangleSession.action === 'ellipse'
-        ? ellipseEndpoint(rectangleSession.start, p, shifted, rectangleSession.attrMode) : p;
+        ? ellipseEndpoint(rectangleSession.start, p, shifted, rectangleSession.attrMode, layers[index]) : p;
       remember();
       withLayer(index, layers[index], () => {
         if (rectangleSession.attrMode) paintAttributeShape(rectangleSession.action, rectangleSession.start, end, rectangleSession.on);

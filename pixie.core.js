@@ -168,7 +168,8 @@ window.PIXIE_GEOMETRY = (() => {
     x: Math.min(a.x, b.x), y: Math.min(a.y, b.y),
     w: Math.abs(a.x - b.x) + 1, h: Math.abs(a.y - b.y) + 1,
   });
-  const cellPoint = point => ({ x: point.x >> 3, y: point.y >> 3 });
+  const cellPoint = (point, origin = { x: 0, y: 0 }) =>
+    ({ x: (point.x - origin.x) >> 3, y: (point.y - origin.y) >> 3 });
   function alignCellSelection(bounds, origin) {
     const x = origin.x + ((bounds.x - origin.x) & ~7);
     const y = origin.y + ((bounds.y - origin.y) & ~7);
@@ -300,10 +301,10 @@ window.PIXIE_GEOMETRY = (() => {
     return { x: start.x + sx * steps, y: start.y + sy * steps };
   }
 
-  function ellipseEndpoint(start, raw, shifted, cellMode, width, height) {
+  function ellipseEndpoint(start, raw, shifted, cellMode, width, height, origin) {
     if (!shifted) return raw;
-    const a = cellMode ? cellPoint(start) : start;
-    const b = cellMode ? cellPoint(raw) : raw;
+    const a = cellMode ? cellPoint(start, origin) : start;
+    const b = cellMode ? cellPoint(raw, origin) : raw;
     const maxX = cellMode ? Math.ceil(width / 8) - 1 : width - 1;
     const maxY = cellMode ? Math.ceil(height / 8) - 1 : height - 1;
     const dx = b.x - a.x, dy = b.y - a.y;
@@ -313,7 +314,7 @@ window.PIXIE_GEOMETRY = (() => {
     const yRoom = sy > 0 ? maxY - a.y : a.y;
     const radius = Math.min(Math.max(Math.abs(dx), Math.abs(dy)), xRoom, yRoom);
     const end = { x: a.x + sx * radius, y: a.y + sy * radius };
-    return cellMode ? { x: end.x * 8, y: end.y * 8 } : end;
+    return cellMode ? { x: origin.x + end.x * 8, y: origin.y + end.y * 8 } : end;
   }
 
   return { rectangle, cellPoint, selectionRectangle, alignCellSelection, contains, sameSelection, scaleSelection,
@@ -1084,25 +1085,25 @@ window.PIXIE_DRAW = (() => {
         line({ x: left, y: bottom }, { x: left, y: top }, on);
       }
     }
-    function cellLine(a, b, on = true) {
-      walkLine(a, b, (x, y) => paintAttributeBlock(x * 8, y * 8, on));
-    }
     function paintAttributeShape(action, start, end, on = true) {
-      const a = cellPoint(start), b = cellPoint(end);
-      if (action === 'line') { cellLine(a, b, on); return; }
-      if (action === 'ellipse') { ellipseOutline(a, b, (first, last) => cellLine(first, last, on)); return; }
+      const { layer } = getState();
+      const a = cellPoint(start, layer), b = cellPoint(end, layer);
+      const paint = (x, y) => paintAttributeBlock(layer.x + x * 8, layer.y + y * 8, on);
+      const cellLine = (first, last) => walkLine(first, last, paint);
+      if (action === 'line') { cellLine(a, b); return; }
+      if (action === 'ellipse') { ellipseOutline(a, b, cellLine); return; }
       const rect = rectangle(a, b);
       if (action === 'fill-rect') {
         for (let y = rect.y; y < rect.y + rect.h; y++) {
-          for (let x = rect.x; x < rect.x + rect.w; x++) paintAttributeBlock(x * 8, y * 8, on);
+          for (let x = rect.x; x < rect.x + rect.w; x++) paint(x, y);
         }
       } else {
         const left = rect.x, right = rect.x + rect.w - 1;
         const top = rect.y, bottom = rect.y + rect.h - 1;
-        cellLine({ x: left, y: top }, { x: right, y: top }, on);
-        cellLine({ x: right, y: top }, { x: right, y: bottom }, on);
-        cellLine({ x: right, y: bottom }, { x: left, y: bottom }, on);
-        cellLine({ x: left, y: bottom }, { x: left, y: top }, on);
+        cellLine({ x: left, y: top }, { x: right, y: top });
+        cellLine({ x: right, y: top }, { x: right, y: bottom });
+        cellLine({ x: right, y: bottom }, { x: left, y: bottom });
+        cellLine({ x: left, y: bottom }, { x: left, y: top });
       }
     }
     function fillArea(point, forceErase, previousSelection) {
