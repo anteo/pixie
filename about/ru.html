@@ -9,7 +9,7 @@
   <link rel="alternate" hreflang="en" href="https://anteo.github.io/pixie/about/">
   <link rel="alternate" hreflang="ru" href="https://anteo.github.io/pixie/about/ru.html">
   <link rel="icon" type="image/svg+xml" href="../docs/images/readme-icon.svg">
-  <link rel="stylesheet" href="about.css?v=2">
+  <link rel="stylesheet" href="about.css?v=3">
 </head>
 <body>
   <header class="site-header">
@@ -26,29 +26,60 @@
         <a href="https://github.com/anteo/pixie">Исходники на GitHub</a>
       </nav>
     </section>
-    <section aria-labelledby="screenshots">
-      <h2 id="screenshots">Скриншоты</h2>
+    <section aria-labelledby="features">
+      <h2 id="features">Возможности</h2>
       <div class="gallery">
         <figure>
-          <a href="../docs/images/artwork.png"><img src="../docs/images/artwork.png" width="1280" height="780" alt="Пиксельный рисунок на холсте Pixie, рядом панель слоёв и настройки кисти"></a>
-          <figcaption>Рисование по слоям</figcaption>
+          <a href="../docs/images/primitives.png"><img src="../docs/images/primitives.png" width="1280" height="780" alt="Эллипс, контурный и закрашенный прямоугольники и ломаная, нарисованные в Pixie"></a>
+          <figcaption>
+            <h3>Пиксельное рисование</h3>
+            <p>Рисуйте квадратной, круглой кистью или спреем. Размер кисти — от 1 до 64 пикселей. Для крупных форм есть заливка, ломаные, эллипсы, контурные и закрашенные прямоугольники. Сетка и масштаб помогают работать с отдельными пикселями.</p>
+          </figcaption>
+        </figure>
+        <figure>
+          <a href="../docs/images/artwork.png"><img src="../docs/images/artwork.png" width="1280" height="780" loading="lazy" alt="Пиксельный рисунок на холсте Pixie, рядом панель слоёв и настройки кисти"></a>
+          <figcaption>
+            <h3>Слои и цветовые атрибуты</h3>
+            <p>Слои можно перемещать, менять местами, скрывать и объединять. Фрагменты рисунка можно копировать, перемещать и масштабировать.</p>
+            <p>В режиме атрибутов чернила (INK), бумага (PAPER) и яркость (BRIGHT) редактируются для целого знакоместа 8×8. Прозрачная бумага показывает нижние слои. Предпросмотр ZX показывает, как композиция выглядит с ограничением в два цвета на знакоместо.</p>
+          </figcaption>
         </figure>
         <figure>
           <a href="../docs/images/tracing.png"><img src="../docs/images/tracing.png" width="1280" height="780" loading="lazy" alt="Референс в цветах ZX Spectrum и панель настроек трассировки"></a>
-          <figcaption>Трассировка референса</figcaption>
+          <figcaption>
+            <h3>Референсы и трассировка</h3>
+            <p>Изображение можно разместить под рисунком, подогнать по размеру и настроить его прозрачность. Трассировка переводит весь референс или выделенную область в палитру ZX Spectrum. Яркость, контраст, насыщенность и дизеринг меняются с мгновенным предпросмотром.</p>
+          </figcaption>
         </figure>
         <figure>
           <a href="../docs/images/fonts.png"><img src="../docs/images/fonts.png" width="1280" height="780" loading="lazy" alt="Примеры текста шрифтом ZX ROM и шрифтами из браузера, преобразованными в пиксели"></a>
-          <figcaption>Пиксельные шрифты</figcaption>
-        </figure>
-        <figure>
-          <a href="../docs/images/primitives.png"><img src="../docs/images/primitives.png" width="1280" height="780" loading="lazy" alt="Эллипс, контурный и закрашенный прямоугольники и ломаная, нарисованные в Pixie"></a>
-          <figcaption>Инструменты рисования</figcaption>
+          <figcaption>
+            <h3>Текст на холсте</h3>
+            <p>Можно набрать надпись шрифтом из ПЗУ ZX Spectrum или шрифтом, доступным браузеру, и перетащить её на нужное место. При применении надпись становится пикселями на активном слое, которые можно править обычной кистью.</p>
+          </figcaption>
         </figure>
       </div>
     </section>
+    <section aria-labelledby="formats">
+      <h2 id="formats">Форматы и сохранение</h2>
+      <dl class="formats">
+        <div>
+          <dt><code>.pixie</code></dt>
+          <dd>Редактируемый проект со слоями, атрибутами и встроенными референсами.</dd>
+        </div>
+        <div>
+          <dt><code>.scr</code></dt>
+          <dd>Импорт и экспорт стандартного экрана ZX Spectrum 256×192 с атрибутами, 6912 байт.</dd>
+        </div>
+        <div>
+          <dt><code>.png</code></dt>
+          <dd>Экспорт видимой композиции с прозрачностью. При включённом предпросмотре ZX экспорт учитывает цветовые ограничения Spectrum.</dd>
+        </div>
+      </dl>
+      <p class="section-note">После обновления страницы или повторного открытия вкладки Pixie восстанавливает рабочее состояние из хранилища браузера, включая несохранённый рисунок и историю отмены.</p>
+    </section>
     <section aria-labelledby="examples">
-      <h2 id="examples">Что можно попробовать</h2>
+      <h2 id="examples">Пошаговые примеры</h2>
       <div class="examples">
         <article>
           <h3>Поменять цвета на экране SCR</h3>

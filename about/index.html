@@ -9,7 +9,7 @@
   <link rel="alternate" hreflang="en" href="https://anteo.github.io/pixie/about/">
   <link rel="alternate" hreflang="ru" href="https://anteo.github.io/pixie/about/ru.html">
   <link rel="icon" type="image/svg+xml" href="../docs/images/readme-icon.svg">
-  <link rel="stylesheet" href="about.css?v=2">
+  <link rel="stylesheet" href="about.css?v=3">
 </head>
 <body>
   <header class="site-header">
@@ -26,29 +26,60 @@
         <a href="https://github.com/anteo/pixie">Source on GitHub</a>
       </nav>
     </section>
-    <section aria-labelledby="screenshots">
-      <h2 id="screenshots">Screenshots</h2>
+    <section aria-labelledby="features">
+      <h2 id="features">Features</h2>
       <div class="gallery">
         <figure>
-          <a href="../docs/images/artwork.en.png"><img src="../docs/images/artwork.en.png" width="1280" height="780" alt="Pixel artwork on the Pixie canvas with the layer and brush controls visible"></a>
-          <figcaption>Drawing on layers</figcaption>
+          <a href="../docs/images/primitives.en.png"><img src="../docs/images/primitives.en.png" width="1280" height="780" alt="An ellipse, a rectangle, a filled rectangle, and a polyline drawn in Pixie"></a>
+          <figcaption>
+            <h3>Pixel drawing</h3>
+            <p>Use a square, round, or spray brush from 1 to 64 pixels. Draw polylines, ellipses, and outline or filled rectangles, or fill a connected area. Zoom and show the grid to work on individual pixels.</p>
+          </figcaption>
+        </figure>
+        <figure>
+          <a href="../docs/images/artwork.en.png"><img src="../docs/images/artwork.en.png" width="1280" height="780" loading="lazy" alt="Pixel artwork on the Pixie canvas with the layer and brush controls visible"></a>
+          <figcaption>
+            <h3>Layers and color attributes</h3>
+            <p>Move, reorder, hide, or merge layers. Copy, move, and resize selected parts of the artwork.</p>
+            <p>In attribute mode, edit INK, PAPER, and BRIGHT for a whole 8×8 cell. Transparent PAPER reveals the layers below. The ZX preview shows how the composite looks with two colors per cell.</p>
+          </figcaption>
         </figure>
         <figure>
           <a href="../docs/images/tracing.en.png"><img src="../docs/images/tracing.en.png" width="1280" height="780" loading="lazy" alt="A reference image converted to ZX colors, with live tracing controls beside the canvas"></a>
-          <figcaption>Reference tracing</figcaption>
+          <figcaption>
+            <h3>Reference images and tracing</h3>
+            <p>Place an image under the drawing, resize it, and adjust its opacity. Trace the whole reference or a selected area into the ZX Spectrum palette. Adjust brightness, contrast, saturation, and dithering in the live preview.</p>
+          </figcaption>
         </figure>
         <figure>
           <a href="../docs/images/fonts.en.png"><img src="../docs/images/fonts.en.png" width="1280" height="780" loading="lazy" alt="Examples of text rasterized from the ZX ROM font and browser fonts"></a>
-          <figcaption>Pixel fonts</figcaption>
-        </figure>
-        <figure>
-          <a href="../docs/images/primitives.en.png"><img src="../docs/images/primitives.en.png" width="1280" height="780" loading="lazy" alt="An ellipse, a rectangle, a filled rectangle, and a polyline drawn in Pixie"></a>
-          <figcaption>Drawing tools</figcaption>
+          <figcaption>
+            <h3>Text on the canvas</h3>
+            <p>Type with the ZX ROM font or a font available to your browser, then drag the text into place. When applied, the text becomes pixels on the active layer that you can edit with the brush.</p>
+          </figcaption>
         </figure>
       </div>
     </section>
+    <section aria-labelledby="formats">
+      <h2 id="formats">File formats and saving</h2>
+      <dl class="formats">
+        <div>
+          <dt><code>.pixie</code></dt>
+          <dd>An editable project with layers, attributes, and embedded reference images.</dd>
+        </div>
+        <div>
+          <dt><code>.scr</code></dt>
+          <dd>Import or export a standard 256×192 ZX Spectrum screen with attributes, stored in 6,912 bytes.</dd>
+        </div>
+        <div>
+          <dt><code>.png</code></dt>
+          <dd>Export the visible composite with transparency. With ZX preview enabled, the export follows the Spectrum's color limits.</dd>
+        </div>
+      </dl>
+      <p class="section-note">Pixie uses browser storage to restore your workspace, including unsaved artwork and undo history, when you reload or reopen the editor.</p>
+    </section>
     <section aria-labelledby="examples">
-      <h2 id="examples">Try it in Pixie</h2>
+      <h2 id="examples">Step-by-step examples</h2>
       <div class="examples">
         <article>
           <h3>Edit the colors of an SCR screen</h3>
