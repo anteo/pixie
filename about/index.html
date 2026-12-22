@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>About Pixie — ZX Spectrum graphics editor</title>
+  <meta name="description" content="See what you can make with Pixie, a browser-based ZX Spectrum graphics editor. Edit SCR screens, work with 8×8 color attributes, and trace reference images.">
+  <link rel="canonical" href="https://anteo.github.io/pixie/about/">
+  <link rel="alternate" hreflang="en" href="https://anteo.github.io/pixie/about/">
+  <link rel="alternate" hreflang="ru" href="https://anteo.github.io/pixie/about/ru.html">
+  <link rel="icon" type="image/svg+xml" href="../docs/images/readme-icon.svg">
+  <link rel="stylesheet" href="about.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="../index.html"><img src="../docs/images/readme-icon.svg" width="32" height="32" alt="">Pixie</a>
+    <a lang="ru" hreflang="ru" href="ru.html">Русский</a>
+  </header>
+  <main>
+    <section class="intro">
+      <h1>About Pixie</h1>
+      <p class="lead">Pixie is a browser-based graphics editor for the ZX Spectrum. Draw pixel art on layers, edit 8×8 color attributes, and preview how your work will look on a 256×192 Spectrum screen.</p>
+      <nav class="project-links" aria-label="Project links">
+        <a class="primary-link" href="../index.html">Open the editor</a>
+        <a href="https://github.com/anteo/pixie">Source on GitHub</a>
+      </nav>
+    </section>
+    <section aria-labelledby="screenshots">
+      <h2 id="screenshots">Screenshots</h2>
+      <div class="gallery">
+        <figure>
+          <a href="../docs/images/artwork.en.png"><img src="../docs/images/artwork.en.png" width="1280" height="780" alt="Pixel artwork on the Pixie canvas with the layer and brush controls visible"></a>
+          <figcaption>Drawing on layers</figcaption>
+        </figure>
+        <figure>
+          <a href="../docs/images/tracing.en.png"><img src="../docs/images/tracing.en.png" width="1280" height="780" loading="lazy" alt="A reference image converted to ZX colors, with live tracing controls beside the canvas"></a>
+          <figcaption>Reference tracing</figcaption>
+        </figure>
+        <figure>
+          <a href="../docs/images/fonts.en.png"><img src="../docs/images/fonts.en.png" width="1280" height="780" loading="lazy" alt="Examples of text rasterized from the ZX ROM font and browser fonts"></a>
+          <figcaption>Pixel fonts</figcaption>
+        </figure>
+        <figure>
+          <a href="../docs/images/primitives.en.png"><img src="../docs/images/primitives.en.png" width="1280" height="780" loading="lazy" alt="An ellipse, a rectangle, a filled rectangle, and a polyline drawn in Pixie"></a>
+          <figcaption>Drawing tools</figcaption>
+        </figure>
+      </div>
+    </section>
+    <section aria-labelledby="examples">
+      <h2 id="examples">Try it in Pixie</h2>
+      <div class="examples">
+        <article>
+          <h3>Edit the colors of an SCR screen</h3>
+          <ol>
+            <li>Import a <code>.scr</code> screen with <kbd>Cmd/Ctrl+Shift+O</kbd>.</li>
+            <li>Press <kbd>A</kbd> for attribute mode. Choose INK, PAPER, or BRIGHT in the palette and paint over an 8×8 cell. A crossed-out swatch keeps that attribute as it is.</li>
+            <li>Save a <code>.pixie</code> project to keep editing later, or export a new <code>.scr</code> with <kbd>Cmd/Ctrl+Shift+S</kbd>.</li>
+          </ol>
+        </article>
+        <article>
+          <h3>Trace an image in ZX colors</h3>
+          <ol>
+            <li>Add an image to References and position it on the canvas. Select the reference, then press <kbd>K</kbd> to start tracing.</li>
+            <li>Adjust contrast, saturation, and dithering in the live preview. Press <kbd>Enter</kbd> to apply the trace to the active layer.</li>
+            <li>Refine the result with the brush and export it as PNG or, on a full 256×192 canvas, as SCR.</li>
+          </ol>
+        </article>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <a href="https://github.com/anteo/pixie#readme">README and keyboard shortcuts</a>
+  </footer>
+</body>
+</html>

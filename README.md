@@ -5,6 +5,8 @@
 
 **[Open Pixie in your browser](https://anteo.github.io/pixie/)** · No installation or build step. You can also download the repository and open `index.html` locally.
 
+[Screenshots and examples on the Pixie website](https://anteo.github.io/pixie/about/).
+
 Pixie lets you draw at individual pixel resolution while seeing how the result will look on a real ZX Spectrum screen. It supports the standard 256×192 bitmap and its 8×8 color attributes, with a switchable ZX attribute preview. Smaller canvases are available for artwork that does not need to fill the screen.
 
 ## Screenshots

@@ -11,7 +11,10 @@ window.PIXIE_I18N = (() => {
   function applyLocale() {
     document.documentElement.lang = russian ? 'ru' : 'en';
     document.title = tr('Pixie — The ZX Spectrum graphics editor');
-    if (russian) document.querySelector('#app-readme').href = 'https://github.com/anteo/pixie/blob/main/README.ru.md';
+    if (russian) {
+      document.querySelector('#app-readme').href = 'https://github.com/anteo/pixie/blob/main/README.ru.md';
+      document.querySelector('#app-about').href = 'about/ru.html';
+    }
     const text = {
       'header h1': 'Pixie',
       '#app-tagline': 'ZX Spectrum graphics editor with layers, image tracing, and SCR import and export.',

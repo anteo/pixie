@@ -1,0 +1,141 @@
+:root {
+  color-scheme: dark;
+  font: 16px/1.6 system-ui, sans-serif;
+  background: #181a20;
+  color: #eee;
+  --accent: #55dce5;
+  --muted: #bec3cd;
+  --border: #414652;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  width: min(100% - 2rem, 68rem);
+  margin: 0 auto;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+
+.site-header,
+.project-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.site-header {
+  justify-content: space-between;
+  padding-block: 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.brand img {
+  image-rendering: pixelated;
+}
+
+.intro {
+  padding-block: clamp(2.5rem, 7vw, 5rem) 2.5rem;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2.6rem, 8vw, 4.75rem);
+  letter-spacing: -0.035em;
+}
+
+.lead {
+  max-width: 58ch;
+  margin: 1rem 0 1.4rem;
+  color: var(--muted);
+  font-size: clamp(1.05rem, 3vw, 1.3rem);
+}
+
+.primary-link {
+  display: inline-block;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.4rem;
+  background: #0e5660;
+  color: #fff;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.primary-link:hover {
+  background: #116773;
+}
+
+.gallery,
+.examples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+  gap: 1rem;
+}
+
+figure,
+article {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: #20232b;
+}
+
+figure a,
+figure img {
+  display: block;
+}
+
+figure img {
+  width: 100%;
+  height: auto;
+  border-radius: calc(0.5rem - 1px) calc(0.5rem - 1px) 0 0;
+}
+
+figcaption,
+article {
+  padding: 0.8rem 1rem;
+}
+
+#examples {
+  margin-top: 2rem;
+}
+
+article h3 {
+  margin: 0.25rem 0 0;
+}
+
+article ol {
+  padding-inline-start: 1.25rem;
+}
+
+article li + li {
+  margin-top: 0.55rem;
+}
+
+footer {
+  margin-top: 2rem;
+  padding: 1rem 0 2rem;
+  border-top: 1px solid var(--border);
+}
