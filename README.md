@@ -60,11 +60,25 @@ Painting sets each selected attribute in the 8×8 cell independently. An explici
 
 ## Quick start
 
-1. [Open Pixie](https://anteo.github.io/pixie/) or open `index.html` from a local copy.
+1. Open Pixie in your browser or open `index.html` from a local copy.
 2. Create a document or import an SCR screen.
 3. Save your work as `.pixie`; export `.scr` or `.png` when you need a finished image.
 
-[Step-by-step examples for editing SCR screens and tracing reference images](https://anteo.github.io/pixie/about/#examples).
+## Step-by-step examples
+
+### Edit the colors of an SCR screen
+
+1. Import a `.scr` screen with `Cmd/Ctrl+Shift+O`.
+2. Press `A` for attribute mode. Choose INK, PAPER, or BRIGHT in the palette and paint over an 8×8 cell. A crossed-out swatch keeps that attribute as it is.
+3. Save a `.pixie` project to keep editing later, or export a new `.scr` with `Cmd/Ctrl+Shift+S`.
+
+### Trace an image in ZX colors
+
+1. Add an image to References and position it on the canvas. Select the reference, then press `K` to start tracing.
+2. Adjust contrast, saturation, and dithering in the live preview. Press `Enter` to apply the trace to the active layer.
+3. Refine the result with the brush and export it as PNG or, on a full 256×192 canvas, as SCR.
+
+## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
